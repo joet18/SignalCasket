@@ -1,0 +1,15 @@
+syntax = "proto3";
+package signalcasket;
+option go_package = "./signalcasket";
+
+message LogLine {
+    string line = 1;
+    string timestamp = 2;
+}
+message StreamResponse {
+    bool success = 1;
+    int32 lines_received = 2;
+}
+service TrailingService {
+    rpc IngestLogs(stream LogLine) returns (StreamResponse);
+}
