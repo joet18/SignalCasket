@@ -1,0 +1,7 @@
+.git
+.tools
+.agents
+.codex
+cmd/tailer
+logs
+*.log

@@ -1,0 +1,32 @@
+syntax = "proto3";
+
+package signalcasket.v1;
+
+option go_package = "github.com/joet18/signalcasket/gen/go/signalcasket/v1;signalcasketv1";
+
+import "google/protobuf/timestamp.proto";
+
+// TrailingService accepts log records from remote producers.
+service TrailingService {
+  // IngestLogs receives records until the client closes its send side. The
+  // response is sent only after the complete stream has been received.
+  rpc IngestLogs(stream LogLine) returns (IngestLogsResponse);
+}
+
+// LogLine is one record submitted to SignalCasket.
+message LogLine {
+  // The original line content, without a required newline terminator.
+  string line = 1;
+
+  // The record creation time. Producers should send UTC timestamps.
+  google.protobuf.Timestamp timestamp = 2;
+
+  // Stable identifier for the producer that emitted this record.
+  string source_id = 3;
+}
+
+// IngestLogsResponse summarizes a successfully received client stream.
+message IngestLogsResponse {
+  bool success = 1;
+  int64 lines_received = 2;
+}

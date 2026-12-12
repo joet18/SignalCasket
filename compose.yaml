@@ -1,0 +1,26 @@
+services:
+  signalcasket:
+    build: .
+    command:
+      - --file
+      - /logs/application.log
+      - --http-addr
+      - :8080
+      - --grpc-addr
+      - :50051
+      - --max-records
+      - "100000"
+      - --max-store-bytes
+      - "67108864"
+    ports:
+      - "127.0.0.1:8080:8080"
+      - "127.0.0.1:50051:50051"
+    volumes:
+      - ./logs:/logs:ro
+    init: true
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O - http://127.0.0.1:8080/status >/dev/null || exit 1"]
+      interval: 30s
+      timeout: 3s
+      retries: 3

@@ -1,258 +1,105 @@
 # SignalCasket
 
-A real-time log aggregation engine built with **Go** and **gRPC streaming**, featuring an HTTP query API for efficient log retrieval and monitoring.
+SignalCasket follows a log file and accepts remote log records over gRPC. It stores both sources in memory and exposes the lines through an HTTP query API.
 
-## Overview
-
-SignalCasket is a lightweight, high-performance log tail and aggregation service. It monitors file changes in real-time, streams new log entries, and provides HTTP endpoints for querying and monitoring log data.
-
-## Features
-
-- **Real-time File Tailing**: Continuously monitors log files for new entries
-- **Concurrent Log Aggregation**: Thread-safe log collection with mutex synchronization
-- **HTTP Query API**: RESTful endpoints for retrieving logs with optional filtering
-- **Graceful Shutdown**: Handles SIGINT and SIGTERM signals cleanly
-- **Status Monitoring**: Built-in health check endpoint
-- **gRPC-Ready**: Designed with streaming capabilities for distributed log collection
-
-## Technology Stack
-
-- **Language**: Go 1.26.4
-- **Concurrency**: Goroutines and channels for efficient async processing
-- **Protocols**: HTTP/REST and gRPC (streaming)
-- **Synchronization**: sync.Mutex for thread-safe operations
-
-## Project Structure
-
-```
-SignalCasket/
-├── main.go         # Entry point, file tailer, and main event loop
-├── handler.go      # HTTP request handlers for logs and status
-├── go.mod          # Go module definition
-├── test.log        # Sample log file for testing
-└── README.md       # This file
-```
-
-## Getting Started
-
-### Prerequisites
+## Requirements
 
 - Go 1.26.4 or later
 
-### Installation
+## Build and run
 
-Clone the repository:
+Start SignalCasket with a path to the file to follow:
 
-```bash
-git clone https://github.com/joet18/SignalCasket.git
-cd SignalCasket
+```sh
+go run ./cmd/signalcasket --file /path/to/application.log
 ```
 
-### Building
+The file may also be supplied as the first positional argument:
 
-```bash
-go build -o signalcasket
+```sh
+go run ./cmd/signalcasket /path/to/application.log
 ```
 
-### Running
+By default the HTTP API listens on `:8080`, the gRPC ingestion service listens on `:50051`, the tailer checks for new data every second, and the in-memory store retains the newest 100,000 records. These settings can be changed:
 
-Provide a log file path as an argument:
-
-```bash
-./signalcasket /path/to/your/logfile.log
+```sh
+go run ./cmd/signalcasket --file application.log --http-addr 127.0.0.1:9090 --grpc-addr 127.0.0.1:50052 --poll-interval 250ms --max-records 250000 --max-store-bytes 134217728
 ```
 
-Example:
+Use `--help` to list the available options. The tailer reads existing complete lines and follows appended lines. A line that has not ended with a newline is emitted after its newline arrives. If the file is replaced or truncated, pending unterminated bytes are emitted as a final line and following resumes from the new file contents. A missing file is retried until it appears; transient inspection, open, or read errors are logged and retried. Operational logs are JSON on stderr. Send `Ctrl+C` or `SIGTERM` to stop the process; both servers and the tailer then shut down.
 
-```bash
-./signalcasket test.log
-```
+## HTTP API
 
-## API Endpoints
+### `GET /logs`
 
-### 1. **GET /logs**
+Returns the stored lines as a JSON array. An optional non-negative `limit` returns only the newest lines:
 
-Retrieve aggregated log entries.
-
-**Parameters:**
-- `limit` (optional): Maximum number of recent log lines to return
-
-**Examples:**
-
-```bash
-# Get all logs
+```sh
 curl http://localhost:8080/logs
-
-# Get last 10 logs
-curl http://localhost:8080/logs?limit=10
-
-# Get last 50 logs
-curl http://localhost:8080/logs?limit=50
+curl 'http://localhost:8080/logs?limit=10'
 ```
 
-**Response:**
+`limit=0` returns all retained lines; positive limits return the newest lines. Values above `10000`, malformed values, and negative values return `400 Bad Request`.
 
-```json
-[
-  "2026-07-17 10:15:23 INFO Application started",
-  "2026-07-17 10:15:24 DEBUG Connection established",
-  "2026-07-17 10:15:25 ERROR Failed to connect to database"
-]
-```
+The in-memory store retains at most `--max-records` newest entries (default `100000`) and `--max-store-bytes` of line and source ID content (default `67108864` bytes). When either cap is reached, it drops the oldest records to make room. A single remote record larger than the byte cap is rejected; a tailed file line larger than the configured byte cap is logged and skipped. Both flags must be positive integers. `GET /logs` with `limit=0` can return the full retained set.
 
-### 2. **GET /status**
+### `GET /status`
 
-Health check endpoint to verify the service is running.
+Returns `Signalcasket is running` with HTTP 200 while the API is available:
 
-**Example:**
-
-```bash
+```sh
 curl http://localhost:8080/status
 ```
 
-**Response:**
+## Local container deployment
 
-```
-Signalcasket is running
-```
+Docker Compose builds the service image, mounts a local log directory read-only, and binds both ports to loopback so the example is accessible only from this machine. Create the input file and start the service:
 
-## Architecture
-
-### Main Components
-
-#### `main.go`
-- **main()**: Initializes the application, sets up signal handling, starts HTTP server, and begins file tailing
-- **tailFile()**: Continuously reads new lines from the log file with polling and graceful shutdown support
-- **checkArgs()**: Validates command-line arguments
-
-**Key Features:**
-- Signal handling for clean shutdown (SIGINT, SIGTERM)
-- Channel-based communication between goroutines
-- Context-based cancellation propagation
-
-#### `handler.go`
-- **logsHandler()**: Processes `/logs` requests, supports limit-based pagination
-- **statHandler()**: Simple status endpoint
-- **Thread-safe access**: Uses `sync.Mutex` to protect shared log slice
-
-## How It Works
-
-1. **Startup**: User provides a log file path
-2. **File Tailing**: Application opens the file and reads existing content
-3. **Real-time Monitoring**: Continuously polls for new lines (1-second intervals)
-4. **Log Aggregation**: New lines are pushed to a thread-safe slice via channel
-5. **HTTP Server**: Listens on `:8080` for incoming requests
-6. **Query Processing**: Clients can fetch logs with optional filtering
-7. **Graceful Shutdown**: Responds to OS signals and cleanly exits
-
-### Concurrency Model
-
-```
-┌─────────────────────────────────────────┐
-│         Main Goroutine                  │
-│  - Signal handling                      │
-│  - Event loop (select on channels)      │
-│  - Log aggregation                      │
-└─────────────────────────────────────────┘
-         ↓                    ↓
-    ┌────────────┐      ┌────────────┐
-    │  HTTP      │      │  File      │
-    │  Server    │      │  Tailer    │
-    │  Goroutine │      │  Goroutine │
-    └────────────┘      └────────────┘
-         ↓                    ↓
-    ":8080/logs"         Read from
-    ":8080/status"       log file
+```sh
+mkdir -p logs
+touch logs/application.log
+docker compose up --build -d
 ```
 
-## Usage Examples
+The example gRPC producer reads lines from standard input, sends them with a source ID and current timestamp, then prints the server's received-line count:
 
-### Start SignalCasket
-
-```bash
-./signalcasket test.log
-# Output:
-# starting tailer..
-# Tailing file: test.log
-# waiting formare EOF
-# Waiting
-# ...
+```sh
+printf 'worker started\njob completed\n' | go run ./examples/go-ingest --addr localhost:50051 --source-id worker-1
+curl 'http://localhost:8080/logs?limit=10'
+docker compose logs -f signalcasket
+docker compose down
 ```
 
-### Query Logs via HTTP
+The container listens on HTTP `8080` and gRPC `50051`; it does not configure TLS or authentication. Keep this sample deployment on a trusted local machine. The container and Go client example are defined in `Dockerfile`, `compose.yaml`, and `examples/go-ingest`.
 
-```bash
-# Get all logs
-curl http://localhost:8080/logs | jq
+## Project layout
 
-# Get last 5 entries
-curl "http://localhost:8080/logs?limit=5" | jq
-
-# Check status
-curl http://localhost:8080/status
+```text
+cmd/signalcasket/       Command-line entry point and signal handling
+internal/app/           Runtime wiring and graceful shutdown
+internal/httpapi/       HTTP routes
+internal/store/         Thread-safe in-memory log store
+internal/tailer/        File following
+proto/signalcasket/v1/  Versioned protobuf service contract
+gen/go/signalcasket/v1/ Generated Go protobuf and gRPC types
+internal/grpcapi/       gRPC ingestion implementation
+examples/go-ingest/     Small stdin-to-gRPC producer
+Dockerfile              Multi-stage container build
+compose.yaml            Local Compose deployment
 ```
 
-### Graceful Shutdown
+## Protobuf contract
 
-Press `Ctrl+C` (SIGINT) to gracefully shut down:
+`signalcasket.v1.TrailingService` exposes client-streaming `IngestLogs`: remote producers send `LogLine` records and receive an `IngestLogsResponse` after closing the stream. Each record requires line content, a valid protobuf timestamp, and a non-empty producer `source_id`. Accepted records are written to the same store as the file tailer and are visible through `GET /logs`. The HTTP response remains an array of line strings.
 
+The server handles each stream synchronously without an unbounded per-client queue. It accepts at most 32 active ingestion streams, 10,000 records and 8 MiB per stream, with a 256 KiB maximum line and a 1 MiB maximum gRPC message. If a stream fails after some records have been accepted, those records remain stored; the summary response is sent only when the client closes the stream successfully. The contract is defined in `proto/signalcasket/v1/trailing.proto`.
+
+To regenerate Go code, install `protoc` 3.21.12 and Go, then run:
+
+```sh
+make generate-proto
 ```
-^Cshutdown signal recived
-Exiting..
-```
 
-## Configuration
+The target pins `protoc-gen-go` 1.36.11 and `protoc-gen-go-grpc` 1.6.2, generates into the module-aware `gen/go/signalcasket/v1` package, and keeps its local tool binaries under the ignored `.tools/` directory.
 
-Currently, SignalCasket uses default configurations:
-- **HTTP Port**: 8080
-- **File Poll Interval**: 1 second
-- **Log Storage**: In-memory slice
-
-Future enhancements may include:
-- Configurable port and polling interval
-- Persistent storage backends
-- Log filtering and search capabilities
-- Metrics and monitoring
-
-## Current Limitations
-
-- Single file tailing (one file per instance)
-- In-memory log storage (no persistence)
-- No built-in log rotation handling
-- No authentication/authorization
-- Basic error handling
-
-## Roadmap
-
-- [ ] Support for multiple file sources
-- [ ] Persistent log storage (database backend)
-- [ ] Advanced log filtering and search
-- [ ] gRPC streaming implementation
-- [ ] Metrics and observability (Prometheus)
-- [ ] Configuration file support
-- [ ] Docker containerization
-- [ ] Authentication and authorization
-
-## Contributing
-
-Contributions are welcome! Feel free to:
-- Report issues
-- Suggest features
-- Submit pull requests
-
-## License
-
-This project is open source. See LICENSE file for details (if applicable).
-
-## Author
-
-**joet18** - [GitHub Profile](https://github.com/joet18)
-
----
-
-## Development Notes
-
-- Code follows Go conventions and best practices
-- Signal handling ensures graceful application termination
-- Thread-safe operations via mutex protection
-- Ready for enhancement with gRPC streaming capabilities
+The store is in memory and bounded by record and content-byte limits, so records are lost on restart and oldest entries are dropped at capacity. File lines larger than 1 MiB are skipped and logged. File replacement and truncation are handled; persistence and multi-file tailing remain future work. See [BUILD_PLAN.md](BUILD_PLAN.md) for the release and future-work status.
