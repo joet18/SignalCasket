@@ -1,6 +1,6 @@
 # SignalCasket
 
-SignalCasket follows a log file, keeps its lines in memory, and exposes them through an HTTP query API. The repository also contains a protobuf contract for a future gRPC streaming service; that service is not implemented yet.
+SignalCasket follows a log file, keeps its lines in memory, and exposes them through an HTTP query API. The repository defines a versioned protobuf contract for remote log ingestion; the gRPC server implementation is the next milestone.
 
 ## Requirements
 
@@ -57,7 +57,20 @@ internal/app/           Runtime wiring and graceful shutdown
 internal/httpapi/       HTTP routes
 internal/store/         Thread-safe in-memory log store
 internal/tailer/        File following
-proto/trailing/         Protobuf contract and generated Go types
+proto/signalcasket/v1/  Versioned protobuf service contract
+gen/go/signalcasket/v1/ Generated Go protobuf and gRPC types
 ```
+
+## Protobuf contract
+
+`signalcasket.v1.TrailingService` defines client-streaming `IngestLogs`: remote producers send `LogLine` records and receive an `IngestLogsResponse` after closing the stream. Each record has line content, a protobuf timestamp, and a producer `source_id`. The contract is defined in `proto/signalcasket/v1/trailing.proto`; server behavior is not implemented yet.
+
+To regenerate Go code, install `protoc` 3.21.12 and Go, then run:
+
+```sh
+make generate-proto
+```
+
+The target pins `protoc-gen-go` 1.36.11 and `protoc-gen-go-grpc` 1.6.2, generates into the module-aware `gen/go/signalcasket/v1` package, and keeps its local tool binaries under the ignored `.tools/` directory.
 
 The current store is in memory and grows for the lifetime of the process. File rotation, persistence, multi-file tailing, and the gRPC server are not implemented yet. See [BUILD_PLAN.md](BUILD_PLAN.md) for the next milestones.

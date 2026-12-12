@@ -2,9 +2,9 @@
 // versions:
 // - protoc-gen-go-grpc v1.6.2
 // - protoc             v3.21.12
-// source: proto/trailing/trail.proto
+// source: proto/signalcasket/v1/trailing.proto
 
-package signalcasket
+package signalcasketv1
 
 import (
 	context "context"
@@ -19,14 +19,18 @@ import (
 const _ = grpc.SupportPackageIsVersion9
 
 const (
-	TrailingService_IngestLogs_FullMethodName = "/signalcasket.TrailingService/IngestLogs"
+	TrailingService_IngestLogs_FullMethodName = "/signalcasket.v1.TrailingService/IngestLogs"
 )
 
 // TrailingServiceClient is the client API for TrailingService service.
 //
 // For semantics around ctx use and closing/ending streaming RPCs, please refer to https://pkg.go.dev/google.golang.org/grpc/?tab=doc#ClientConn.NewStream.
+//
+// TrailingService accepts log records from remote producers.
 type TrailingServiceClient interface {
-	IngestLogs(ctx context.Context, opts ...grpc.CallOption) (grpc.ClientStreamingClient[LogLine, StreamResponse], error)
+	// IngestLogs receives records until the client closes its send side. The
+	// response is sent only after the complete stream has been received.
+	IngestLogs(ctx context.Context, opts ...grpc.CallOption) (grpc.ClientStreamingClient[LogLine, IngestLogsResponse], error)
 }
 
 type trailingServiceClient struct {
@@ -37,24 +41,28 @@ func NewTrailingServiceClient(cc grpc.ClientConnInterface) TrailingServiceClient
 	return &trailingServiceClient{cc}
 }
 
-func (c *trailingServiceClient) IngestLogs(ctx context.Context, opts ...grpc.CallOption) (grpc.ClientStreamingClient[LogLine, StreamResponse], error) {
+func (c *trailingServiceClient) IngestLogs(ctx context.Context, opts ...grpc.CallOption) (grpc.ClientStreamingClient[LogLine, IngestLogsResponse], error) {
 	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
 	stream, err := c.cc.NewStream(ctx, &TrailingService_ServiceDesc.Streams[0], TrailingService_IngestLogs_FullMethodName, cOpts...)
 	if err != nil {
 		return nil, err
 	}
-	x := &grpc.GenericClientStream[LogLine, StreamResponse]{ClientStream: stream}
+	x := &grpc.GenericClientStream[LogLine, IngestLogsResponse]{ClientStream: stream}
 	return x, nil
 }
 
 // This type alias is provided for backwards compatibility with existing code that references the prior non-generic stream type by name.
-type TrailingService_IngestLogsClient = grpc.ClientStreamingClient[LogLine, StreamResponse]
+type TrailingService_IngestLogsClient = grpc.ClientStreamingClient[LogLine, IngestLogsResponse]
 
 // TrailingServiceServer is the server API for TrailingService service.
 // All implementations must embed UnimplementedTrailingServiceServer
 // for forward compatibility.
+//
+// TrailingService accepts log records from remote producers.
 type TrailingServiceServer interface {
-	IngestLogs(grpc.ClientStreamingServer[LogLine, StreamResponse]) error
+	// IngestLogs receives records until the client closes its send side. The
+	// response is sent only after the complete stream has been received.
+	IngestLogs(grpc.ClientStreamingServer[LogLine, IngestLogsResponse]) error
 	mustEmbedUnimplementedTrailingServiceServer()
 }
 
@@ -65,7 +73,7 @@ type TrailingServiceServer interface {
 // pointer dereference when methods are called.
 type UnimplementedTrailingServiceServer struct{}
 
-func (UnimplementedTrailingServiceServer) IngestLogs(grpc.ClientStreamingServer[LogLine, StreamResponse]) error {
+func (UnimplementedTrailingServiceServer) IngestLogs(grpc.ClientStreamingServer[LogLine, IngestLogsResponse]) error {
 	return status.Error(codes.Unimplemented, "method IngestLogs not implemented")
 }
 func (UnimplementedTrailingServiceServer) mustEmbedUnimplementedTrailingServiceServer() {}
@@ -90,17 +98,17 @@ func RegisterTrailingServiceServer(s grpc.ServiceRegistrar, srv TrailingServiceS
 }
 
 func _TrailingService_IngestLogs_Handler(srv interface{}, stream grpc.ServerStream) error {
-	return srv.(TrailingServiceServer).IngestLogs(&grpc.GenericServerStream[LogLine, StreamResponse]{ServerStream: stream})
+	return srv.(TrailingServiceServer).IngestLogs(&grpc.GenericServerStream[LogLine, IngestLogsResponse]{ServerStream: stream})
 }
 
 // This type alias is provided for backwards compatibility with existing code that references the prior non-generic stream type by name.
-type TrailingService_IngestLogsServer = grpc.ClientStreamingServer[LogLine, StreamResponse]
+type TrailingService_IngestLogsServer = grpc.ClientStreamingServer[LogLine, IngestLogsResponse]
 
 // TrailingService_ServiceDesc is the grpc.ServiceDesc for TrailingService service.
 // It's only intended for direct use with grpc.RegisterService,
 // and not to be introspected or modified (even as a copy)
 var TrailingService_ServiceDesc = grpc.ServiceDesc{
-	ServiceName: "signalcasket.TrailingService",
+	ServiceName: "signalcasket.v1.TrailingService",
 	HandlerType: (*TrailingServiceServer)(nil),
 	Methods:     []grpc.MethodDesc{},
 	Streams: []grpc.StreamDesc{
@@ -110,5 +118,5 @@ var TrailingService_ServiceDesc = grpc.ServiceDesc{
 			ClientStreams: true,
 		},
 	},
-	Metadata: "proto/trailing/trail.proto",
+	Metadata: "proto/signalcasket/v1/trailing.proto",
 }

@@ -2,7 +2,7 @@
 
 ## Project stage
 
-SignalCasket has a restored, runnable application foundation for a single-file tailer and HTTP query API. The active `feature/grpc` branch also contains generated protobuf definitions, but the gRPC server and stream behavior are not implemented yet. The immediate next milestone is to settle the gRPC stream direction and contract.
+SignalCasket has a runnable single-file tailer and HTTP query API, plus a versioned, generated protobuf contract for client-streaming log ingestion. The gRPC server and ingestion behavior are not implemented yet; those are the next milestone.
 
 ### Evidence from the available Git history
 
@@ -11,9 +11,10 @@ SignalCasket has a restored, runnable application foundation for a single-file t
 - `1ed375e`, `92b3c19`, and `a4337c8`: shared log storage, `GET /logs`, and its `limit` parameter.
 - `1d0b54a` on `main`: README describes the intended HTTP and gRPC product, but its file layout and implementation description predate the current branch.
 - `e27273a` on `feature/grpc`: adds `proto/trailing/trail.proto` and generated Go files, while deleting the prior `main.go` and `handler.go`.
-- Current stage-one implementation: restores the tailer and HTTP API under `cmd/` and `internal/`, adds runtime flags and graceful shutdown, and updates the README and module dependencies. This implementation is pending commit and push.
+- `42d51d5` on `feature/grpc`: restores the tailer and HTTP API under `cmd/` and `internal/`, adds runtime flags and graceful shutdown, and updates the README.
+- `a329960` on `feature/grpc`: records module checksums and indirect dependencies required for reproducible builds.
 
-At the time this plan was prepared, `feature/grpc` was the current branch and its upstream was at the same commit. `develop` and `feature/http-api` pointed to `a4337c8`; `main` had a separate README commit. The GitHub CLI could not reach `api.github.com`, so this assessment uses local remote-tracking refs and commit history. It does not include current GitHub issues, pull requests, or activity not fetched into this checkout.
+The history above records the local and remote-tracking state observed before these implementation commits. GitHub issue and pull-request activity was unavailable during that initial assessment, so this plan focuses on fetched commit history and the checked-out source.
 
 ## Recommended sequence
 
@@ -26,28 +27,30 @@ At the time this plan was prepared, `feature/grpc` was the current branch and it
 - Replaced the stale flat-file README with the current layout and run instructions.
 - Added flags for the input file, HTTP address, and polling interval.
 - Added bounded-time HTTP shutdown and context-driven tailer shutdown.
+- Confirmed the service starts, returns status and existing logs, sees an appended line, validates `limit`, and stops cleanly on interrupt.
 
-**Done when:** the project builds and starts; it tails the configured file; `/logs` and `/status` remain available; shutdown closes listeners and workers cleanly. Build verification was not available in the implementation environment because the Go toolchain is not installed.
+**Done when:** the project builds and starts; it tails the configured file; `/logs` and `/status` remain available; shutdown closes listeners and workers cleanly. Verified with Go 1.26.5 using `go build ./...` and a live HTTP smoke check.
 
-### 2. Define and generate the gRPC contract
+### 2. Define and generate the gRPC contract — complete
 
 **Goal:** Make the current proto a stable, usable API contract.
 
-- Decide whether `IngestLogs` means clients send log entries into SignalCasket or SignalCasket streams tailed entries out to clients. The current name and client-streaming signature describe ingestion, while the repository’s product description emphasizes tailing and streaming logs outward.
-- Define fields and semantics for timestamps, source identity, stream completion, and errors. Prefer a protobuf `Timestamp` if timestamps need interoperable parsing rather than an unconstrained string.
-- Set a module-aware `go_package` option and generate code using documented, pinned protobuf and gRPC tooling.
-- Record the generation command so the checked-in generated files can be reproduced.
+- Chose client-streaming ingestion: remote producers send log records to SignalCasket and receive a summary when their stream closes.
+- Added a versioned schema at `proto/signalcasket/v1/trailing.proto` with line content, a protobuf timestamp, source identity, and an ingestion response.
+- Set the module-aware Go package to `github.com/joet18/signalcasket/gen/go/signalcasket/v1` and generated both Go message and gRPC service files.
+- Added `make generate-proto`, pinning `protoc` 3.21.12, `protoc-gen-go` 1.36.11, and `protoc-gen-go-grpc` 1.6.2. It reuses correctly versioned tools and keeps local binaries ignored under `.tools/`.
+- Updated the README and scoped the binary ignore patterns so they do not hide nested source packages.
 
-**Done when:** the API direction is unambiguous, generated code matches the proto, and a clean checkout can reproduce it using documented commands.
+**Done when:** the API direction is unambiguous, generated code matches the proto, and a clean checkout can reproduce it using documented commands. Verified by regenerating with network access disabled after installing the pinned tools, then running `go build ./...` successfully.
 
 ### 3. Implement gRPC and connect it to the log pipeline
 
 **Goal:** Deliver a working stream while preserving the existing HTTP behavior.
 
 - Implement the generated `TrailingService` interface and register it with a gRPC server.
-- Reuse the shared log pipeline rather than maintaining separate HTTP and gRPC copies of log data.
-- Decide explicitly whether the gRPC service ingests client logs, streams newly tailed logs to subscribers, or exposes separate RPCs for both directions.
-- Define backpressure, cancellation, reconnect, and per-client error behavior. Ensure a slow or disconnected client cannot block file tailing indefinitely.
+- Append accepted remote records to the same shared store used by file tailing and HTTP queries.
+- Define timestamp validation, source identity handling, stream cancellation, and response counts.
+- Set stream size and backpressure behavior so one client cannot exhaust memory or block file tailing indefinitely.
 - Run HTTP and gRPC servers under the same application context and shut both down gracefully.
 
 **Done when:** a client can exercise the agreed stream behavior end to end, HTTP queries reflect the same stored entries, and cancellation and server shutdown complete without leaked goroutines.
@@ -77,10 +80,9 @@ At the time this plan was prepared, `feature/grpc` was the current branch and it
 
 ## Priority order
 
-1. Restore the tailer and HTTP implementation on `feature/grpc`.
-2. Decide the gRPC stream direction and finalize the proto.
-3. Implement and integrate the gRPC server.
-4. Bound storage and address file rotation and stream backpressure.
-5. Update docs, container packaging, and release branch flow.
+1. Implement the gRPC ingestion server and connect it to the shared store.
+2. Verify HTTP and gRPC records are visible through the same query API.
+3. Bound storage and address file rotation and stream backpressure.
+4. Update operational docs, container packaging, and release branch flow.
 
 Keep the first gRPC milestone narrow: a runnable service with the existing HTTP API plus one clearly defined gRPC streaming use case. Defer persistence, multi-file tailing, authentication, and deployment work until that vertical slice is stable.
