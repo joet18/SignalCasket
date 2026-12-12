@@ -15,6 +15,7 @@ import (
 func main() {
 	filePath := flag.String("file", "", "path to the log file to follow (required)")
 	httpAddress := flag.String("http-addr", ":8080", "HTTP listen address")
+	grpcAddress := flag.String("grpc-addr", ":50051", "gRPC ingestion listen address")
 	pollInterval := flag.Duration("poll-interval", time.Second, "interval for checking the log file for appended lines")
 	flag.Parse()
 
@@ -31,6 +32,7 @@ func main() {
 	if err := app.Run(ctx, app.Config{
 		FilePath:     *filePath,
 		HTTPAddress:  *httpAddress,
+		GRPCAddress:  *grpcAddress,
 		PollInterval: *pollInterval,
 	}); err != nil {
 		log.Fatal(err)

@@ -1,18 +1,33 @@
 // Package store provides concurrency-safe in-memory log storage.
 package store
 
-import "sync"
+import (
+	"sync"
+	"time"
+)
 
-// Store keeps log lines in append order.
+// Record is a log line and the metadata supplied with it, when available.
+type Record struct {
+	Line      string
+	Timestamp time.Time
+	SourceID  string
+}
+
+// Store keeps log records in append order.
 type Store struct {
 	mu    sync.RWMutex
-	lines []string
+	lines []Record
 }
 
 // Append adds a line to the store.
 func (s *Store) Append(line string) {
+	s.AppendRecord(Record{Line: line})
+}
+
+// AppendRecord adds a log record to the store.
+func (s *Store) AppendRecord(record Record) {
 	s.mu.Lock()
-	s.lines = append(s.lines, line)
+	s.lines = append(s.lines, record)
 	s.mu.Unlock()
 }
 
@@ -26,5 +41,9 @@ func (s *Store) Recent(limit int) []string {
 	if limit > 0 && limit < len(s.lines) {
 		start = len(s.lines) - limit
 	}
-	return append([]string(nil), s.lines[start:]...)
+	lines := make([]string, len(s.lines)-start)
+	for i, record := range s.lines[start:] {
+		lines[i] = record.Line
+	}
+	return lines
 }

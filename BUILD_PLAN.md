@@ -2,7 +2,7 @@
 
 ## Project stage
 
-SignalCasket has a runnable single-file tailer and HTTP query API, plus a versioned, generated protobuf contract for client-streaming log ingestion. The gRPC server and ingestion behavior are not implemented yet; those are the next milestone.
+SignalCasket has a runnable single-file tailer, an HTTP query API, and a versioned gRPC client-streaming ingestion service. Both ingestion paths write to the same in-memory store. The next milestone is storage and tailing hardening.
 
 ### Evidence from the available Git history
 
@@ -45,6 +45,8 @@ The history above records the local and remote-tracking state observed before th
 
 ### 3. Implement gRPC and connect it to the log pipeline
 
+**Status: complete.**
+
 **Goal:** Deliver a working stream while preserving the existing HTTP behavior.
 
 - Implement the generated `TrailingService` interface and register it with a gRPC server.
@@ -52,6 +54,8 @@ The history above records the local and remote-tracking state observed before th
 - Define timestamp validation, source identity handling, stream cancellation, and response counts.
 - Set stream size and backpressure behavior so one client cannot exhaust memory or block file tailing indefinitely.
 - Run HTTP and gRPC servers under the same application context and shut both down gracefully.
+- Added a configurable gRPC listener (`--grpc-addr`, default `:50051`), a 1 MiB maximum inbound message, a 32-stream concurrency cap, a 10,000-record and 8 MiB stream budget, and a 256 KiB line limit.
+- Verified with `go build ./...` and a live gRPC client smoke check that sent two records and read both through `GET /logs`; confirmed clean shutdown on interrupt.
 
 **Done when:** a client can exercise the agreed stream behavior end to end, HTTP queries reflect the same stored entries, and cancellation and server shutdown complete without leaked goroutines.
 
@@ -80,9 +84,8 @@ The history above records the local and remote-tracking state observed before th
 
 ## Priority order
 
-1. Implement the gRPC ingestion server and connect it to the shared store.
-2. Verify HTTP and gRPC records are visible through the same query API.
-3. Bound storage and address file rotation and stream backpressure.
-4. Update operational docs, container packaging, and release branch flow.
+1. Bound storage and address file rotation and stream backpressure.
+2. Validate operational behavior and error handling under sustained use.
+3. Update container packaging and release branch flow.
 
 Keep the first gRPC milestone narrow: a runnable service with the existing HTTP API plus one clearly defined gRPC streaming use case. Defer persistence, multi-file tailing, authentication, and deployment work until that vertical slice is stable.
