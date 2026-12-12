@@ -51,6 +51,27 @@ Returns `Signalcasket is running` with HTTP 200 while the API is available:
 curl http://localhost:8080/status
 ```
 
+## Local container deployment
+
+Docker Compose builds the service image, mounts a local log directory read-only, and binds both ports to loopback so the example is accessible only from this machine. Create the input file and start the service:
+
+```sh
+mkdir -p logs
+touch logs/application.log
+docker compose up --build -d
+```
+
+The example gRPC producer reads lines from standard input, sends them with a source ID and current timestamp, then prints the server's received-line count:
+
+```sh
+printf 'worker started\njob completed\n' | go run ./examples/go-ingest --addr localhost:50051 --source-id worker-1
+curl 'http://localhost:8080/logs?limit=10'
+docker compose logs -f signalcasket
+docker compose down
+```
+
+The container listens on HTTP `8080` and gRPC `50051`; it does not configure TLS or authentication. Keep this sample deployment on a trusted local machine. The container and Go client example are defined in `Dockerfile`, `compose.yaml`, and `examples/go-ingest`.
+
 ## Project layout
 
 ```text
@@ -62,6 +83,9 @@ internal/tailer/        File following
 proto/signalcasket/v1/  Versioned protobuf service contract
 gen/go/signalcasket/v1/ Generated Go protobuf and gRPC types
 internal/grpcapi/       gRPC ingestion implementation
+examples/go-ingest/     Small stdin-to-gRPC producer
+Dockerfile              Multi-stage container build
+compose.yaml            Local Compose deployment
 ```
 
 ## Protobuf contract
@@ -78,4 +102,4 @@ make generate-proto
 
 The target pins `protoc-gen-go` 1.36.11 and `protoc-gen-go-grpc` 1.6.2, generates into the module-aware `gen/go/signalcasket/v1` package, and keeps its local tool binaries under the ignored `.tools/` directory.
 
-The store is in memory and bounded by record and content-byte limits, so records are lost on restart and oldest entries are dropped at capacity. File lines larger than 1 MiB are skipped and logged. File replacement and truncation are handled; persistence and multi-file tailing remain future work. See [BUILD_PLAN.md](BUILD_PLAN.md) for the next milestones.
+The store is in memory and bounded by record and content-byte limits, so records are lost on restart and oldest entries are dropped at capacity. File lines larger than 1 MiB are skipped and logged. File replacement and truncation are handled; persistence and multi-file tailing remain future work. See [BUILD_PLAN.md](BUILD_PLAN.md) for the release and future-work status.

@@ -2,7 +2,7 @@
 
 ## Project stage
 
-SignalCasket has a runnable single-file tailer, an HTTP query API, and a versioned gRPC client-streaming ingestion service. Both ingestion paths write to the same in-memory store. The next milestone is storage and tailing hardening.
+SignalCasket has a runnable single-file tailer, an HTTP query API, a versioned gRPC client-streaming ingestion service, bounded in-memory retention, and local container packaging. The remaining release work is branch integration and a reviewed release merge.
 
 ### Evidence from the available Git history
 
@@ -13,6 +13,8 @@ SignalCasket has a runnable single-file tailer, an HTTP query API, and a version
 - `e27273a` on `feature/grpc`: adds `proto/trailing/trail.proto` and generated Go files, while deleting the prior `main.go` and `handler.go`.
 - `42d51d5` on `feature/grpc`: restores the tailer and HTTP API under `cmd/` and `internal/`, adds runtime flags and graceful shutdown, and updates the README.
 - `a329960` on `feature/grpc`: records module checksums and indirect dependencies required for reproducible builds.
+- `530b6bd` on `feature/grpc`: implements gRPC ingestion into the shared store.
+- `7db60f5` on `feature/grpc`: bounds storage and hardens file tailing.
 
 The history above records the local and remote-tracking state observed before these implementation commits. GitHub issue and pull-request activity was unavailable during that initial assessment, so this plan focuses on fetched commit history and the checked-out source.
 
@@ -80,6 +82,8 @@ The history above records the local and remote-tracking state observed before th
 
 ### 5. Document, package, and release
 
+**Status: release preparation complete; branch integration pending review.**
+
 **Goal:** Make the service reproducible for contributors and deployable by users.
 
 - Rewrite the README to match the actual package structure, command-line flags, HTTP routes, gRPC contract, and generation workflow.
@@ -87,12 +91,17 @@ The history above records the local and remote-tracking state observed before th
 - Add a Docker image and a minimal deployment example after configuration is stable.
 - Add observability (request/stream metrics and health checks) and authentication only when the deployment needs justify them.
 - Merge the completed gRPC work back into `develop`, resolve the separate README history on `main`, and update `main` once the integrated release is ready.
+- Rewrote the README for the current packages, flags, HTTP behavior, gRPC contract, and local use.
+- Added a stdin-to-gRPC Go producer example and a loopback-only Docker Compose deployment with a multi-stage image build and HTTP health check.
+- Kept metrics and authentication out of this local development package; the Compose example is explicitly limited to trusted local use.
+- The feature branch is ahead of `develop`; release branch merges are held for final review rather than silently changing the shared release branches.
 
-**Done when:** a new contributor can build and run the service from the README, and a release includes the same documented API and behavior.
+**Done when:** a new contributor can build and run the service from the README, and a reviewed release includes the same documented API and behavior.
 
 ## Priority order
 
-1. Update container packaging and release branch flow.
-2. Add persistence and multi-file tailing if deployment needs require them.
+1. Review and integrate `feature/grpc` into `develop`.
+2. Resolve README history when preparing the eventual `main` release.
+3. Add persistence and multi-file tailing if deployment needs require them.
 
 Keep the first gRPC milestone narrow: a runnable service with the existing HTTP API plus one clearly defined gRPC streaming use case. Defer persistence, multi-file tailing, authentication, and deployment work until that vertical slice is stable.
