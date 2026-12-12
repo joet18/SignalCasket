@@ -61,12 +61,20 @@ The history above records the local and remote-tracking state observed before th
 
 ### 4. Harden storage and tailing behavior
 
+**Status: complete.**
+
 **Goal:** Make behavior predictable for real log files and sustained use.
 
 - Validate `limit` values, including zero, negative, malformed, and very large values; return a clear client error for invalid input.
 - Define memory retention limits or a persistence strategy so the in-memory log slice cannot grow without bound.
 - Handle file truncation and rotation, partial lines, read errors, and missing files without terminating the whole process unexpectedly.
 - Make listener ports and polling interval configurable, and use structured logging for operational errors.
+- Added configurable ring-buffer caps (`--max-records`, default 100,000, and `--max-store-bytes`, default 64 MiB); oldest records are evicted as new entries arrive after either cap.
+- Capped tailed file lines at 1 MiB and skip/log oversized lines so a single unterminated file line cannot grow memory without bound.
+- Capped positive HTTP query limits at 10,000; `limit=0` returns all retained entries, while malformed, negative, or oversized limits return `400`.
+- Reworked the tailer to retry missing files and transient filesystem errors, detect path replacement and truncation, and resume from the beginning after a change. Pending partial bytes are emitted as a final line when the file changes; ordinary partial lines wait for their newline.
+- Switched operational logging to JSON structured logs on stderr.
+- Verified with `go build ./...`, diff checks, and live smoke checks for retention, HTTP limit rejection, missing-file recovery, append following, truncation, and replacement behavior.
 
 **Done when:** edge cases have documented behavior, memory use is bounded or persistent storage is in place, and the service remains responsive during file and client failures.
 
@@ -84,8 +92,7 @@ The history above records the local and remote-tracking state observed before th
 
 ## Priority order
 
-1. Bound storage and address file rotation and stream backpressure.
-2. Validate operational behavior and error handling under sustained use.
-3. Update container packaging and release branch flow.
+1. Update container packaging and release branch flow.
+2. Add persistence and multi-file tailing if deployment needs require them.
 
 Keep the first gRPC milestone narrow: a runnable service with the existing HTTP API plus one clearly defined gRPC streaming use case. Defer persistence, multi-file tailing, authentication, and deployment work until that vertical slice is stable.

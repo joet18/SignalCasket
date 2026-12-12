@@ -20,13 +20,13 @@ The file may also be supplied as the first positional argument:
 go run ./cmd/signalcasket /path/to/application.log
 ```
 
-By default the HTTP API listens on `:8080`, the gRPC ingestion service listens on `:50051`, and the tailer checks for new data every second. These settings can be changed:
+By default the HTTP API listens on `:8080`, the gRPC ingestion service listens on `:50051`, the tailer checks for new data every second, and the in-memory store retains the newest 100,000 records. These settings can be changed:
 
 ```sh
-go run ./cmd/signalcasket --file application.log --http-addr 127.0.0.1:9090 --grpc-addr 127.0.0.1:50052 --poll-interval 250ms
+go run ./cmd/signalcasket --file application.log --http-addr 127.0.0.1:9090 --grpc-addr 127.0.0.1:50052 --poll-interval 250ms --max-records 250000 --max-store-bytes 134217728
 ```
 
-Use `--help` to list the available options. The tailer reads existing complete lines and follows appended lines. A line that has not ended with a newline is emitted after its newline arrives. Send `Ctrl+C` or `SIGTERM` to stop the process; both servers and the tailer then shut down.
+Use `--help` to list the available options. The tailer reads existing complete lines and follows appended lines. A line that has not ended with a newline is emitted after its newline arrives. If the file is replaced or truncated, pending unterminated bytes are emitted as a final line and following resumes from the new file contents. A missing file is retried until it appears; transient inspection, open, or read errors are logged and retried. Operational logs are JSON on stderr. Send `Ctrl+C` or `SIGTERM` to stop the process; both servers and the tailer then shut down.
 
 ## HTTP API
 
@@ -39,7 +39,9 @@ curl http://localhost:8080/logs
 curl 'http://localhost:8080/logs?limit=10'
 ```
 
-`limit=0` returns all stored lines. A malformed or negative limit returns `400 Bad Request`.
+`limit=0` returns all retained lines; positive limits return the newest lines. Values above `10000`, malformed values, and negative values return `400 Bad Request`.
+
+The in-memory store retains at most `--max-records` newest entries (default `100000`) and `--max-store-bytes` of line and source ID content (default `67108864` bytes). When either cap is reached, it drops the oldest records to make room. A single remote record larger than the byte cap is rejected; a tailed file line larger than the configured byte cap is logged and skipped. Both flags must be positive integers. `GET /logs` with `limit=0` can return the full retained set.
 
 ### `GET /status`
 
@@ -76,4 +78,4 @@ make generate-proto
 
 The target pins `protoc-gen-go` 1.36.11 and `protoc-gen-go-grpc` 1.6.2, generates into the module-aware `gen/go/signalcasket/v1` package, and keeps its local tool binaries under the ignored `.tools/` directory.
 
-The current store is in memory and grows for the lifetime of the process. File rotation, persistence, and multi-file tailing remain future work. See [BUILD_PLAN.md](BUILD_PLAN.md) for the next milestones.
+The store is in memory and bounded by record and content-byte limits, so records are lost on restart and oldest entries are dropped at capacity. File lines larger than 1 MiB are skipped and logged. File replacement and truncation are handled; persistence and multi-file tailing remain future work. See [BUILD_PLAN.md](BUILD_PLAN.md) for the next milestones.

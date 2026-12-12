@@ -81,11 +81,13 @@ func (s *IngestServer) IngestLogs(stream grpc.ClientStreamingServer[signalcasket
 			return status.Errorf(codes.ResourceExhausted, "stream exceeds %d bytes", maxBytesPerStream)
 		}
 
-		s.logs.AppendRecord(store.Record{
+		if !s.logs.AppendRecord(store.Record{
 			Line:      entry.GetLine(),
 			Timestamp: entry.GetTimestamp().AsTime(),
 			SourceID:  entry.GetSourceId(),
-		})
+		}) {
+			return status.Error(codes.ResourceExhausted, "record exceeds the in-memory store byte limit")
+		}
 		count++
 	}
 }

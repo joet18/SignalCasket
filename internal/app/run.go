@@ -5,7 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"log"
+	"log/slog"
 	"net"
 	"net/http"
 	"time"
@@ -20,10 +20,12 @@ import (
 
 // Config contains the runtime settings for SignalCasket.
 type Config struct {
-	FilePath     string
-	HTTPAddress  string
-	GRPCAddress  string
-	PollInterval time.Duration
+	FilePath      string
+	HTTPAddress   string
+	GRPCAddress   string
+	PollInterval  time.Duration
+	MaxRecords    int
+	MaxStoreBytes int64
 }
 
 // Run starts the HTTP API, gRPC ingestion service, and file tailer, then shuts
@@ -41,8 +43,14 @@ func Run(ctx context.Context, config Config) error {
 	if config.PollInterval <= 0 {
 		return errors.New("poll interval must be positive")
 	}
+	if config.MaxRecords <= 0 {
+		return errors.New("maximum retained records must be positive")
+	}
+	if config.MaxStoreBytes <= 0 {
+		return errors.New("maximum retained store bytes must be positive")
+	}
 
-	logs := &store.Store{}
+	logs := store.New(config.MaxRecords, config.MaxStoreBytes)
 	httpServer := &http.Server{
 		Addr:              config.HTTPAddress,
 		Handler:           httpapi.NewHandler(logs),
@@ -70,11 +78,11 @@ func Run(ctx context.Context, config Config) error {
 
 	serverErr := make(chan error, 2)
 	go func() {
-		log.Printf("HTTP API listening on %s", httpListener.Addr())
+		slog.Info("HTTP API listening", "address", httpListener.Addr().String())
 		serverErr <- fmt.Errorf("HTTP server: %w", httpServer.Serve(httpListener))
 	}()
 	go func() {
-		log.Printf("gRPC ingestion listening on %s", grpcListener.Addr())
+		slog.Info("gRPC ingestion listening", "address", grpcListener.Addr().String())
 		serverErr <- fmt.Errorf("gRPC server: %w", grpcServer.Serve(grpcListener))
 	}()
 
@@ -104,8 +112,11 @@ func Run(ctx context.Context, config Config) error {
 			}
 			goto shutdown
 		case line := <-lines:
-			logs.Append(line)
-			log.Printf("tailed log line (%d bytes)", len(line))
+			if !logs.Append(line) {
+				slog.Warn("tailed log line exceeds the store byte limit", "bytes", len(line), "max_bytes", config.MaxStoreBytes)
+			} else {
+				slog.Debug("tailed log line", "bytes", len(line))
+			}
 		}
 	}
 
@@ -133,6 +144,6 @@ shutdown:
 	if !workerStopped {
 		<-tailerDone
 	}
-	log.Printf("SignalCasket stopped")
+	slog.Info("SignalCasket stopped")
 	return runErr
 }

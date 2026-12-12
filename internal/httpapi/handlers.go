@@ -9,6 +9,8 @@ import (
 	"github.com/joet18/signalcasket/internal/store"
 )
 
+const maxQueryLimit = 10_000
+
 // NewHandler builds the HTTP routes for querying logs and checking status.
 func NewHandler(logs *store.Store) http.Handler {
 	mux := http.NewServeMux()
@@ -16,8 +18,8 @@ func NewHandler(logs *store.Store) http.Handler {
 		limit := 0
 		if rawLimit := r.URL.Query().Get("limit"); rawLimit != "" {
 			parsed, err := strconv.Atoi(rawLimit)
-			if err != nil || parsed < 0 {
-				http.Error(w, "limit must be a non-negative integer", http.StatusBadRequest)
+			if err != nil || parsed < 0 || parsed > maxQueryLimit {
+				http.Error(w, "limit must be an integer from 0 to 10000", http.StatusBadRequest)
 				return
 			}
 			limit = parsed
