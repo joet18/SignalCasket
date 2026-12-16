@@ -19,15 +19,20 @@ import (
 func main() {
 	address := flag.String("addr", "localhost:50051", "SignalCasket gRPC address")
 	sourceID := flag.String("source-id", "local-example", "stable identifier for this log producer")
+	severity := flag.String("severity", "info", "event severity: trace, debug, info, warn, error, or fatal")
+	service := flag.String("service", "", "logical service or component name")
+	environment := flag.String("environment", "", "runtime environment")
+	revision := flag.String("revision", "", "source-control revision")
+	deploymentID := flag.String("deployment-id", "", "deployment identifier")
 	flag.Parse()
 
-	if err := ingest(*address, *sourceID, os.Stdin); err != nil {
+	if err := ingest(*address, *sourceID, *severity, *service, *environment, *revision, *deploymentID, os.Stdin); err != nil {
 		fmt.Fprintln(os.Stderr, "ingest logs:", err)
 		os.Exit(1)
 	}
 }
 
-func ingest(address, sourceID string, input io.Reader) error {
+func ingest(address, sourceID, severity, service, environment, revision, deploymentID string, input io.Reader) error {
 	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 	defer cancel()
 
@@ -46,9 +51,14 @@ func ingest(address, sourceID string, input io.Reader) error {
 	scanner.Buffer(make([]byte, 4096), 256<<10)
 	for scanner.Scan() {
 		if err := stream.Send(&signalcasketv1.LogLine{
-			Line:      scanner.Text(),
-			Timestamp: timestamppb.Now(),
-			SourceId:  sourceID,
+			Line:         scanner.Text(),
+			Timestamp:    timestamppb.Now(),
+			SourceId:     sourceID,
+			Severity:     severity,
+			Service:      service,
+			Environment:  environment,
+			Revision:     revision,
+			DeploymentId: deploymentID,
 		}); err != nil {
 			return err
 		}

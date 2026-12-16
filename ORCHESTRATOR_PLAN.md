@@ -17,14 +17,17 @@ File and gRPC events now expose timestamp, source ID, and origin through
 
 ## Build sequence
 
-### 1. Preserve debuggable event context — in progress
+### 1. Preserve debuggable event context — complete
 
 - Give every event a timestamp, source identity, and ingestion origin.
 - Expose structured records through a versioned API without breaking `/logs`.
-- Next: add severity, service, environment, deployment/revision, trace ID, and
-  optional structured attributes to the protobuf contract and HTTP event model.
-- Completion: clients can submit these fields and query them consistently;
-  validation and retention account for metadata as well as message text.
+- Add severity, service, environment, deployment/revision, trace ID, and
+  optional bounded string attributes to the protobuf contract and event model.
+- Add exact-match metadata filters and inclusive RFC3339 time filters to the
+  event query API. Preserve source-only `/logs` output for compatibility.
+- Validate producer metadata and count it toward the in-memory content budget.
+- Completion: clients can submit and query the event context consistently;
+  the legacy endpoint remains unchanged and the application builds cleanly.
 
 ### 2. Make the event pipeline durable and queryable
 
@@ -87,7 +90,10 @@ File and gRPC events now expose timestamp, source ID, and origin through
 
 - Existing `/logs` JSON string behavior remains unchanged.
 - File-tailed and gRPC events are visible with accurate origin, timestamp, and
-  source metadata at `/api/v1/events`.
-- Invalid `limit` values are rejected consistently on both query endpoints.
+  source metadata at `/api/v1/events`; gRPC events also preserve validated
+  severity, service, environment, revision, deployment, trace, and attributes.
+- Event filters support those metadata fields and inclusive RFC3339 time bounds;
+  invalid filters and `limit` values return a client error.
+- Record metadata and attributes count toward the bounded store content budget.
 - `go build ./...` succeeds; focused API/store tests should be added as the
   implementation stabilizes.

@@ -33,13 +33,20 @@ Use `--help` to list the available options. The tailer reads existing complete l
 ### `GET /api/v1/events`
 
 Returns recent structured events as JSON records, including the original line,
-event timestamp, source identifier, and ingestion origin (`file` or `grpc`).
-The optional `limit` parameter follows the same validation and newest-first
-selection rules as `/logs`:
+event timestamp, source identifier, ingestion origin (`file` or `grpc`), and
+producer metadata when available: severity, service, environment, revision,
+deployment ID, trace ID, and string attributes. The `limit` parameter selects
+the newest matching records, returned in chronological order. Filters can be combined:
 
 ```sh
 curl 'http://localhost:8080/api/v1/events?limit=20'
+curl 'http://localhost:8080/api/v1/events?service=checkout&severity=error&from=2026-01-01T00:00:00Z'
 ```
+
+Supported exact-match filters are `source_id`, `origin`, `severity`, `service`,
+`environment`, `revision`, `deployment_id`, and `trace_id`. Inclusive `from`
+and `to` timestamps use RFC3339. Invalid limits, timestamps, and reversed time
+ranges return `400 Bad Request`.
 
 This endpoint preserves source context for debugging integrations while the
 existing `/logs` response remains a JSON array of strings for compatibility.
@@ -55,7 +62,7 @@ curl 'http://localhost:8080/logs?limit=10'
 
 `limit=0` returns all retained lines; positive limits return the newest lines. Values above `10000`, malformed values, and negative values return `400 Bad Request`.
 
-The in-memory store retains at most `--max-records` newest entries (default `100000`) and `--max-store-bytes` of line and source ID content (default `67108864` bytes). When either cap is reached, it drops the oldest records to make room. A single remote record larger than the byte cap is rejected; a tailed file line larger than the configured byte cap is logged and skipped. Both flags must be positive integers. `GET /logs` with `limit=0` can return the full retained set.
+The in-memory store retains at most `--max-records` newest entries (default `100000`) and `--max-store-bytes` of line and metadata string content (default `67108864` bytes). This content budget includes source IDs and structured attributes. When either cap is reached, it drops the oldest records to make room. A single remote record larger than the byte cap is rejected; a tailed file line larger than the configured byte cap is logged and skipped. Both flags must be positive integers. `GET /logs` with `limit=0` can return the full retained set.
 
 ### `GET /status`
 
@@ -75,11 +82,13 @@ touch logs/application.log
 docker compose up --build -d
 ```
 
-The example gRPC producer reads lines from standard input, sends them with a source ID and current timestamp, then prints the server's received-line count:
+The example gRPC producer reads lines from standard input, sends them with a
+source ID, timestamp, and optional deployment context, then prints the server's
+received-line count:
 
 ```sh
-printf 'worker started\njob completed\n' | go run ./examples/go-ingest --addr localhost:50051 --source-id worker-1
-curl 'http://localhost:8080/logs?limit=10'
+printf 'worker started\njob completed\n' | go run ./examples/go-ingest --addr localhost:50051 --source-id worker-1 --severity info --service checkout --environment local --revision 91acb3e --deployment-id dev-2026-01
+curl 'http://localhost:8080/api/v1/events?service=checkout&environment=local&limit=10'
 docker compose logs -f signalcasket
 docker compose down
 ```

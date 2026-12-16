@@ -19,7 +19,14 @@ const (
 	maxLinesPerStream      = 10_000
 	maxBytesPerStream      = 8 << 20
 	maxLineBytes           = 256 << 10
+	maxAttributeCount      = 64
+	maxAttributeKeyBytes   = 128
+	maxAttributeValueBytes = 4096
 )
+
+var allowedSeverities = map[string]struct{}{
+	"trace": {}, "debug": {}, "info": {}, "warn": {}, "error": {}, "fatal": {},
+}
 
 // IngestServer receives remote log records and appends them to the shared
 // store. Each stream is processed synchronously, so there is no unbounded
@@ -64,11 +71,41 @@ func (s *IngestServer) IngestLogs(stream grpc.ClientStreamingServer[signalcasket
 		if entry.GetSourceId() == "" {
 			return status.Error(codes.InvalidArgument, "source_id is required")
 		}
+		if len(entry.GetSourceId()) > 256 {
+			return status.Error(codes.InvalidArgument, "source_id exceeds 256 bytes")
+		}
 		if entry.GetTimestamp() == nil {
 			return status.Error(codes.InvalidArgument, "timestamp is required")
 		}
 		if err := entry.GetTimestamp().CheckValid(); err != nil {
 			return status.Errorf(codes.InvalidArgument, "invalid timestamp: %v", err)
+		}
+		if entry.GetSeverity() != "" {
+			if _, ok := allowedSeverities[entry.GetSeverity()]; !ok {
+				return status.Error(codes.InvalidArgument, "severity must be trace, debug, info, warn, error, or fatal")
+			}
+		}
+		for _, field := range []struct{ name, value string }{
+			{"service", entry.GetService()},
+			{"environment", entry.GetEnvironment()},
+			{"revision", entry.GetRevision()},
+			{"deployment_id", entry.GetDeploymentId()},
+			{"trace_id", entry.GetTraceId()},
+		} {
+			if len(field.value) > 256 {
+				return status.Errorf(codes.InvalidArgument, "%s exceeds 256 bytes", field.name)
+			}
+		}
+		if len(entry.GetAttributes()) > maxAttributeCount {
+			return status.Errorf(codes.InvalidArgument, "attributes exceed %d entries", maxAttributeCount)
+		}
+		for key, value := range entry.GetAttributes() {
+			if key == "" || len(key) > maxAttributeKeyBytes {
+				return status.Errorf(codes.InvalidArgument, "attribute keys must contain 1 to %d bytes", maxAttributeKeyBytes)
+			}
+			if len(value) > maxAttributeValueBytes {
+				return status.Errorf(codes.InvalidArgument, "attribute %q exceeds %d bytes", key, maxAttributeValueBytes)
+			}
 		}
 		if len(entry.GetLine()) > maxLineBytes {
 			return status.Errorf(codes.ResourceExhausted, "line exceeds %d bytes", maxLineBytes)
@@ -82,10 +119,17 @@ func (s *IngestServer) IngestLogs(stream grpc.ClientStreamingServer[signalcasket
 		}
 
 		if !s.logs.AppendRecord(store.Record{
-			Line:      entry.GetLine(),
-			Timestamp: entry.GetTimestamp().AsTime(),
-			SourceID:  entry.GetSourceId(),
-			Origin:    "grpc",
+			Line:         entry.GetLine(),
+			Timestamp:    entry.GetTimestamp().AsTime(),
+			SourceID:     entry.GetSourceId(),
+			Origin:       "grpc",
+			Severity:     entry.GetSeverity(),
+			Service:      entry.GetService(),
+			Environment:  entry.GetEnvironment(),
+			Revision:     entry.GetRevision(),
+			DeploymentID: entry.GetDeploymentId(),
+			TraceID:      entry.GetTraceId(),
+			Attributes:   entry.GetAttributes(),
 		}) {
 			return status.Error(codes.ResourceExhausted, "record exceeds the in-memory store byte limit")
 		}

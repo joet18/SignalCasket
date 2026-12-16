@@ -23,6 +23,27 @@ message LogLine {
 
   // Stable identifier for the producer that emitted this record.
   string source_id = 3;
+
+  // Severity emitted by the producer (trace, debug, info, warn, error, fatal).
+  string severity = 4;
+
+  // Logical service or component name.
+  string service = 5;
+
+  // Runtime environment, for example local, staging, or production.
+  string environment = 6;
+
+  // Source-control revision associated with this event, when known.
+  string revision = 7;
+
+  // Deployment identifier associated with this event, when known.
+  string deployment_id = 8;
+
+  // Distributed tracing identifier, when available.
+  string trace_id = 9;
+
+  // Additional bounded string attributes supplied by the producer.
+  map<string, string> attributes = 10;
 }
 
 // IngestLogsResponse summarizes a successfully received client stream.

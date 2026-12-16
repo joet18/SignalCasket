@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"strconv"
+	"time"
 
 	"github.com/joet18/signalcasket/internal/store"
 )
@@ -15,12 +16,12 @@ const maxQueryLimit = 10_000
 func NewHandler(logs *store.Store) http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /api/v1/events", func(w http.ResponseWriter, r *http.Request) {
-		limit, ok := parseLimit(w, r)
+		filter, limit, ok := parseEventQuery(w, r)
 		if !ok {
 			return
 		}
 		w.Header().Set("Content-Type", "application/json")
-		_ = json.NewEncoder(w).Encode(logs.RecentRecords(limit))
+		_ = json.NewEncoder(w).Encode(logs.QueryRecords(filter, limit))
 	})
 	mux.HandleFunc("GET /logs", func(w http.ResponseWriter, r *http.Request) {
 		limit, ok := parseLimit(w, r)
@@ -36,6 +37,51 @@ func NewHandler(logs *store.Store) http.Handler {
 		_, _ = w.Write([]byte("Signalcasket is running"))
 	})
 	return mux
+}
+
+func parseEventQuery(w http.ResponseWriter, r *http.Request) (store.RecordFilter, int, bool) {
+	limit, ok := parseLimit(w, r)
+	if !ok {
+		return store.RecordFilter{}, 0, false
+	}
+	query := r.URL.Query()
+	filter := store.RecordFilter{
+		SourceID:     query.Get("source_id"),
+		Origin:       query.Get("origin"),
+		Severity:     query.Get("severity"),
+		Service:      query.Get("service"),
+		Environment:  query.Get("environment"),
+		Revision:     query.Get("revision"),
+		DeploymentID: query.Get("deployment_id"),
+		TraceID:      query.Get("trace_id"),
+	}
+	for name, value := range map[string]string{
+		"source_id": filter.SourceID, "origin": filter.Origin, "severity": filter.Severity,
+		"service": filter.Service, "environment": filter.Environment, "revision": filter.Revision,
+		"deployment_id": filter.DeploymentID, "trace_id": filter.TraceID,
+	} {
+		if len(value) > 256 {
+			http.Error(w, name+" filter exceeds 256 bytes", http.StatusBadRequest)
+			return store.RecordFilter{}, 0, false
+		}
+	}
+	for name, destination := range map[string]**time.Time{"from": &filter.From, "to": &filter.To} {
+		raw := query.Get(name)
+		if raw == "" {
+			continue
+		}
+		parsed, err := time.Parse(time.RFC3339Nano, raw)
+		if err != nil {
+			http.Error(w, name+" must be an RFC3339 timestamp", http.StatusBadRequest)
+			return store.RecordFilter{}, 0, false
+		}
+		*destination = &parsed
+	}
+	if filter.From != nil && filter.To != nil && filter.From.After(*filter.To) {
+		http.Error(w, "from must be earlier than or equal to to", http.StatusBadRequest)
+		return store.RecordFilter{}, 0, false
+	}
+	return filter, limit, true
 }
 
 func parseLimit(w http.ResponseWriter, r *http.Request) (int, bool) {

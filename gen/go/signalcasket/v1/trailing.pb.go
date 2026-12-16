@@ -30,7 +30,21 @@ type LogLine struct {
 	// The record creation time. Producers should send UTC timestamps.
 	Timestamp *timestamppb.Timestamp `protobuf:"bytes,2,opt,name=timestamp,proto3" json:"timestamp,omitempty"`
 	// Stable identifier for the producer that emitted this record.
-	SourceId      string `protobuf:"bytes,3,opt,name=source_id,json=sourceId,proto3" json:"source_id,omitempty"`
+	SourceId string `protobuf:"bytes,3,opt,name=source_id,json=sourceId,proto3" json:"source_id,omitempty"`
+	// Severity emitted by the producer (trace, debug, info, warn, error, fatal).
+	Severity string `protobuf:"bytes,4,opt,name=severity,proto3" json:"severity,omitempty"`
+	// Logical service or component name.
+	Service string `protobuf:"bytes,5,opt,name=service,proto3" json:"service,omitempty"`
+	// Runtime environment, for example local, staging, or production.
+	Environment string `protobuf:"bytes,6,opt,name=environment,proto3" json:"environment,omitempty"`
+	// Source-control revision associated with this event, when known.
+	Revision string `protobuf:"bytes,7,opt,name=revision,proto3" json:"revision,omitempty"`
+	// Deployment identifier associated with this event, when known.
+	DeploymentId string `protobuf:"bytes,8,opt,name=deployment_id,json=deploymentId,proto3" json:"deployment_id,omitempty"`
+	// Distributed tracing identifier, when available.
+	TraceId string `protobuf:"bytes,9,opt,name=trace_id,json=traceId,proto3" json:"trace_id,omitempty"`
+	// Additional bounded string attributes supplied by the producer.
+	Attributes    map[string]string `protobuf:"bytes,10,rep,name=attributes,proto3" json:"attributes,omitempty" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"bytes,2,opt,name=value"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -84,6 +98,55 @@ func (x *LogLine) GetSourceId() string {
 		return x.SourceId
 	}
 	return ""
+}
+
+func (x *LogLine) GetSeverity() string {
+	if x != nil {
+		return x.Severity
+	}
+	return ""
+}
+
+func (x *LogLine) GetService() string {
+	if x != nil {
+		return x.Service
+	}
+	return ""
+}
+
+func (x *LogLine) GetEnvironment() string {
+	if x != nil {
+		return x.Environment
+	}
+	return ""
+}
+
+func (x *LogLine) GetRevision() string {
+	if x != nil {
+		return x.Revision
+	}
+	return ""
+}
+
+func (x *LogLine) GetDeploymentId() string {
+	if x != nil {
+		return x.DeploymentId
+	}
+	return ""
+}
+
+func (x *LogLine) GetTraceId() string {
+	if x != nil {
+		return x.TraceId
+	}
+	return ""
+}
+
+func (x *LogLine) GetAttributes() map[string]string {
+	if x != nil {
+		return x.Attributes
+	}
+	return nil
 }
 
 // IngestLogsResponse summarizes a successfully received client stream.
@@ -143,11 +206,24 @@ var File_proto_signalcasket_v1_trailing_proto protoreflect.FileDescriptor
 
 const file_proto_signalcasket_v1_trailing_proto_rawDesc = "" +
 	"\n" +
-	"$proto/signalcasket/v1/trailing.proto\x12\x0fsignalcasket.v1\x1a\x1fgoogle/protobuf/timestamp.proto\"t\n" +
+	"$proto/signalcasket/v1/trailing.proto\x12\x0fsignalcasket.v1\x1a\x1fgoogle/protobuf/timestamp.proto\"\xb1\x03\n" +
 	"\aLogLine\x12\x12\n" +
 	"\x04line\x18\x01 \x01(\tR\x04line\x128\n" +
 	"\ttimestamp\x18\x02 \x01(\v2\x1a.google.protobuf.TimestampR\ttimestamp\x12\x1b\n" +
-	"\tsource_id\x18\x03 \x01(\tR\bsourceId\"U\n" +
+	"\tsource_id\x18\x03 \x01(\tR\bsourceId\x12\x1a\n" +
+	"\bseverity\x18\x04 \x01(\tR\bseverity\x12\x18\n" +
+	"\aservice\x18\x05 \x01(\tR\aservice\x12 \n" +
+	"\venvironment\x18\x06 \x01(\tR\venvironment\x12\x1a\n" +
+	"\brevision\x18\a \x01(\tR\brevision\x12#\n" +
+	"\rdeployment_id\x18\b \x01(\tR\fdeploymentId\x12\x19\n" +
+	"\btrace_id\x18\t \x01(\tR\atraceId\x12H\n" +
+	"\n" +
+	"attributes\x18\n" +
+	" \x03(\v2(.signalcasket.v1.LogLine.AttributesEntryR\n" +
+	"attributes\x1a=\n" +
+	"\x0fAttributesEntry\x12\x10\n" +
+	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
+	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"U\n" +
 	"\x12IngestLogsResponse\x12\x18\n" +
 	"\asuccess\x18\x01 \x01(\bR\asuccess\x12%\n" +
 	"\x0elines_received\x18\x02 \x01(\x03R\rlinesReceived2`\n" +
@@ -167,21 +243,23 @@ func file_proto_signalcasket_v1_trailing_proto_rawDescGZIP() []byte {
 	return file_proto_signalcasket_v1_trailing_proto_rawDescData
 }
 
-var file_proto_signalcasket_v1_trailing_proto_msgTypes = make([]protoimpl.MessageInfo, 2)
+var file_proto_signalcasket_v1_trailing_proto_msgTypes = make([]protoimpl.MessageInfo, 3)
 var file_proto_signalcasket_v1_trailing_proto_goTypes = []any{
 	(*LogLine)(nil),               // 0: signalcasket.v1.LogLine
 	(*IngestLogsResponse)(nil),    // 1: signalcasket.v1.IngestLogsResponse
-	(*timestamppb.Timestamp)(nil), // 2: google.protobuf.Timestamp
+	nil,                           // 2: signalcasket.v1.LogLine.AttributesEntry
+	(*timestamppb.Timestamp)(nil), // 3: google.protobuf.Timestamp
 }
 var file_proto_signalcasket_v1_trailing_proto_depIdxs = []int32{
-	2, // 0: signalcasket.v1.LogLine.timestamp:type_name -> google.protobuf.Timestamp
-	0, // 1: signalcasket.v1.TrailingService.IngestLogs:input_type -> signalcasket.v1.LogLine
-	1, // 2: signalcasket.v1.TrailingService.IngestLogs:output_type -> signalcasket.v1.IngestLogsResponse
-	2, // [2:3] is the sub-list for method output_type
-	1, // [1:2] is the sub-list for method input_type
-	1, // [1:1] is the sub-list for extension type_name
-	1, // [1:1] is the sub-list for extension extendee
-	0, // [0:1] is the sub-list for field type_name
+	3, // 0: signalcasket.v1.LogLine.timestamp:type_name -> google.protobuf.Timestamp
+	2, // 1: signalcasket.v1.LogLine.attributes:type_name -> signalcasket.v1.LogLine.AttributesEntry
+	0, // 2: signalcasket.v1.TrailingService.IngestLogs:input_type -> signalcasket.v1.LogLine
+	1, // 3: signalcasket.v1.TrailingService.IngestLogs:output_type -> signalcasket.v1.IngestLogsResponse
+	3, // [3:4] is the sub-list for method output_type
+	2, // [2:3] is the sub-list for method input_type
+	2, // [2:2] is the sub-list for extension type_name
+	2, // [2:2] is the sub-list for extension extendee
+	0, // [0:2] is the sub-list for field type_name
 }
 
 func init() { file_proto_signalcasket_v1_trailing_proto_init() }
@@ -195,7 +273,7 @@ func file_proto_signalcasket_v1_trailing_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_proto_signalcasket_v1_trailing_proto_rawDesc), len(file_proto_signalcasket_v1_trailing_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   2,
+			NumMessages:   3,
 			NumExtensions: 0,
 			NumServices:   1,
 		},
