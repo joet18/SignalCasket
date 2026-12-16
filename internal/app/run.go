@@ -13,6 +13,7 @@ import (
 	signalcasketv1 "github.com/joet18/signalcasket/gen/go/signalcasket/v1"
 	"github.com/joet18/signalcasket/internal/grpcapi"
 	"github.com/joet18/signalcasket/internal/httpapi"
+	"github.com/joet18/signalcasket/internal/logparse"
 	"github.com/joet18/signalcasket/internal/store"
 	"github.com/joet18/signalcasket/internal/tailer"
 	"google.golang.org/grpc"
@@ -127,12 +128,7 @@ func Run(ctx context.Context, config Config) error {
 			if ctx.Err() != nil {
 				goto shutdown
 			}
-			accepted, err := logs.AppendRecord(ctx, store.Record{
-				Line:      line,
-				Timestamp: time.Now().UTC(),
-				SourceID:  "file",
-				Origin:    "file",
-			})
+			accepted, err := logs.AppendRecord(ctx, logparse.FromFileLine(line, time.Now().UTC()))
 			if err != nil {
 				runErr = fmt.Errorf("persist tailed log line: %w", err)
 				goto shutdown

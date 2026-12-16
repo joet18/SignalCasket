@@ -114,3 +114,70 @@ func TestHandlerServesSQLiteRecordsAfterReopen(t *testing.T) {
 		t.Fatalf("persisted events response = %#v", events)
 	}
 }
+
+func TestIncidentEndpointsListAndReturnExplainableSnapshot(t *testing.T) {
+	logs := store.New(10, 1<<20)
+	start := time.Date(2026, 12, 16, 10, 0, 0, 0, time.UTC)
+	for _, record := range []store.Record{
+		{Line: "request began", Timestamp: start, SourceID: "api", Origin: "grpc", Service: "checkout", TraceID: "trace-1", Severity: "info"},
+		{Line: "request failed", Timestamp: start.Add(time.Second), SourceID: "api", Origin: "grpc", Service: "checkout", TraceID: "trace-1", Severity: "error"},
+		{Line: "routine status", Timestamp: start, SourceID: "worker", Origin: "grpc", Service: "worker", Severity: "info"},
+	} {
+		accepted, err := logs.AppendRecord(context.Background(), record)
+		if err != nil || !accepted {
+			t.Fatalf("AppendRecord() = (%t, %v), want (true, nil)", accepted, err)
+		}
+	}
+	handler := NewHandler(logs)
+	response := httptest.NewRecorder()
+	handler.ServeHTTP(response, httptest.NewRequest(http.MethodGet, "/api/v1/incidents?service=checkout", nil))
+	if response.Code != http.StatusOK {
+		t.Fatalf("incident list status = %d, body=%s", response.Code, response.Body.String())
+	}
+	var summaries []struct {
+		ID          string `json:"id"`
+		URL         string `json:"url"`
+		Correlation string `json:"correlation"`
+		EventCount  int    `json:"event_count"`
+	}
+	if err := json.Unmarshal(response.Body.Bytes(), &summaries); err != nil {
+		t.Fatal(err)
+	}
+	if len(summaries) != 1 || summaries[0].Correlation != "trace_id" || summaries[0].EventCount != 2 {
+		t.Fatalf("incident summaries = %#v", summaries)
+	}
+	if summaries[0].URL != "/api/v1/incidents/"+summaries[0].ID {
+		t.Fatalf("incident URL = %q, id = %q", summaries[0].URL, summaries[0].ID)
+	}
+	response = httptest.NewRecorder()
+	handler.ServeHTTP(response, httptest.NewRequest(http.MethodGet, summaries[0].URL, nil))
+	if response.Code != http.StatusOK {
+		t.Fatalf("incident detail status = %d, body=%s", response.Code, response.Body.String())
+	}
+	var snapshot struct {
+		TraceID         string         `json:"trace_id"`
+		ErrorCount      int            `json:"error_count"`
+		Events          []store.Record `json:"events"`
+		EventsTruncated bool           `json:"events_truncated"`
+	}
+	if err := json.Unmarshal(response.Body.Bytes(), &snapshot); err != nil {
+		t.Fatal(err)
+	}
+	if snapshot.TraceID != "trace-1" || snapshot.ErrorCount != 1 || len(snapshot.Events) != 2 || snapshot.EventsTruncated {
+		t.Fatalf("incident snapshot = %#v", snapshot)
+	}
+	response = httptest.NewRecorder()
+	handler.ServeHTTP(response, httptest.NewRequest(http.MethodGet, "/api/v1/incidents/inc_unknown", nil))
+	if response.Code != http.StatusNotFound {
+		t.Fatalf("unknown incident status = %d, want 404", response.Code)
+	}
+}
+
+func TestIncidentEndpointRejectsUnboundedPageSize(t *testing.T) {
+	handler := NewHandler(store.New(10, 1024))
+	response := httptest.NewRecorder()
+	handler.ServeHTTP(response, httptest.NewRequest(http.MethodGet, "/api/v1/incidents?limit=501", nil))
+	if response.Code != http.StatusBadRequest {
+		t.Fatalf("status = %d, want %d", response.Code, http.StatusBadRequest)
+	}
+}

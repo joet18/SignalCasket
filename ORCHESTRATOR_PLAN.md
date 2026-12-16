@@ -47,15 +47,21 @@ metadata and time while `/logs` keeps its original string-array response.
   work, retention remains within configured content/count budgets, and tests
   plus normal and CGO-free builds pass.
 
-### 3. Orchestrate debugging context
+### 3. Orchestrate debugging context — complete
 
-- Correlate events by trace/request ID, service, build revision, and time window.
-- Add incident snapshots that include nearby errors, deployment metadata, and
-  related source events, with stable links/IDs for sharing locally.
-- Add derived counters and rates only when events carry trustworthy severity
-  and timestamps; expose their sample window and denominator.
-- Completion: a developer can move from a suspicious event to a reproducible,
-  evidence-backed incident view.
+- Extract only known severity/context fields from structured JSON file lines;
+  preserve the raw line and do not guess severity from free text.
+- Create incidents only when a retained event has `error` or `fatal` severity.
+- Group by trace ID across services when available. Otherwise use fixed
+  five-minute UTC buckets scoped by service/deployment, service/revision,
+  service, or source ID, in that order.
+- Expose recent incident summaries and stable local detail URLs. Include the
+  correlation rule, time span, affected context, event/severity counts, and a
+  bounded sample of related events.
+- Filter after correlation so query filters do not discard related trace
+  context. Bound incident list sizes and event samples.
+- Completion: developers can move from retained error events to a reproducible
+  incident snapshot with visible correlation reasoning and count evidence.
 
 ### 4. Build a labeled code-risk dataset
 
@@ -117,3 +123,16 @@ metadata and time while `/logs` keeps its original string-array response.
 - Metadata, time, and `before_id` filters return bounded pages; `/logs` still
   returns only strings.
 - `go test ./...`, `go build ./...`, and the Dockerfile's CGO-free Go build pass.
+
+## Stage 3 validation target
+
+- Structured JSON file logs preserve their raw message while supplying known
+  severity, service, environment, revision, deployment, trace, and attributes.
+- Plain text and malformed JSON do not receive guessed severity or context.
+- Trace incidents correlate across services; fallback correlation respects
+  five-minute boundaries and service/deployment/revision/source scopes.
+- Informational-only groups are not incidents; error/fatal groups report
+  counts and severity summaries.
+- Stable detail URLs resolve while their evidence remains within retention;
+  event samples are capped and truncation is explicit.
+- `go test ./...` and normal plus CGO-free builds pass.

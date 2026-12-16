@@ -54,6 +54,41 @@ each page. Invalid limits, cursors, timestamps, and reversed time ranges return
 This endpoint preserves source context for debugging integrations while the
 existing `/logs` response remains a JSON array of strings for compatibility.
 
+### `GET /api/v1/incidents`
+
+Returns recent incident summaries derived from retained events. Only events
+with severity `error` or `fatal` start an incident; related events with other
+severities are included as context. Trace IDs group across services. Without a
+trace ID, the service groups within fixed five-minute UTC buckets using service
+and deployment, service and revision, service, or source ID in that order.
+Each summary includes its correlation rule, time span, services, severity
+counts, stable ID, and detail URL:
+
+```sh
+curl 'http://localhost:8080/api/v1/incidents?service=checkout&limit=50'
+# Copy an incident URL from the list response, then request it:
+curl http://localhost:8080/api/v1/incidents/inc_0123456789abcdef0123456789abcdef
+```
+
+The list defaults to 100 results and accepts limits from 1 to 500. Filters may
+include `source_id`, `origin`, `service`, `environment`, `revision`,
+`deployment_id`, `trace_id`, and inclusive RFC3339 `from`/`to` bounds. Filtering
+happens after correlation so a service filter does not remove other services'
+events from a matching trace. Incident time filters select incidents whose
+observed time span overlaps the requested interval.
+
+The detail route returns up to 200 related event records, capped at 1 MiB of
+event content, and sets `events_truncated` when the preview reaches either cap.
+The event list is the earliest retained sample; use `/api/v1/events` with the
+incident's trace or
+service/deployment/time context to page through the full retained records.
+
+File tailing extracts known fields from JSON object lines: `timestamp` or
+`time`, `severity` or `level`, `service`, `environment`, `revision`,
+`deployment_id`, `trace_id`, and string `attributes`. The original line is
+always preserved. Plain text lines and invalid JSON remain unclassified; the
+service does not infer severity from message wording.
+
 ### `GET /logs`
 
 Returns the stored lines as a JSON array. An optional non-negative `limit` returns only the newest lines:
