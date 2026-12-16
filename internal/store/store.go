@@ -1,7 +1,9 @@
-// Package store provides concurrency-safe in-memory log storage.
+// Package store provides bounded in-memory and durable SQLite event storage.
 package store
 
 import (
+	"context"
+	"database/sql"
 	"sync"
 	"time"
 )
@@ -13,6 +15,7 @@ const (
 
 // Record is a log line and the metadata supplied with it, when available.
 type Record struct {
+	ID           int64             `json:"id"`
 	Line         string            `json:"line"`
 	Timestamp    time.Time         `json:"timestamp"`
 	SourceID     string            `json:"source_id"`
@@ -36,19 +39,27 @@ type RecordFilter struct {
 	Revision     string
 	DeploymentID string
 	TraceID      string
+	BeforeID     int64
 	From         *time.Time
 	To           *time.Time
 }
 
-// Store keeps log records in append order.
+// Store keeps event records in append order, using SQLite when opened with OpenSQLite.
 type Store struct {
 	mu         sync.RWMutex
+	sqlWriteMu sync.Mutex
 	lines      []Record
 	oldest     int
 	count      int
+	nextID     int64
 	maxRecords int
 	usedBytes  int64
 	maxBytes   int64
+	db         *sql.DB
+	sqlCount   int
+	sqlBytes   int64
+	closeOnce  sync.Once
+	closeErr   error
 }
 
 // New creates a store that retains at most maxRecords newest records. Values
@@ -64,8 +75,8 @@ func New(maxRecords int, maxBytes int64) *Store {
 }
 
 // Append adds a line to the store.
-func (s *Store) Append(line string) bool {
-	return s.AppendRecord(Record{
+func (s *Store) Append(ctx context.Context, line string) (bool, error) {
+	return s.AppendRecord(ctx, Record{
 		Line:      line,
 		Timestamp: time.Now().UTC(),
 		SourceID:  "file",
@@ -74,7 +85,13 @@ func (s *Store) Append(line string) bool {
 }
 
 // AppendRecord adds a log record to the store.
-func (s *Store) AppendRecord(record Record) bool {
+func (s *Store) AppendRecord(ctx context.Context, record Record) (bool, error) {
+	if err := ctx.Err(); err != nil {
+		return false, err
+	}
+	if s.db != nil {
+		return s.appendSQLite(ctx, record)
+	}
 	s.mu.Lock()
 	if s.maxRecords < 1 {
 		s.maxRecords = DefaultMaxRecords
@@ -84,8 +101,10 @@ func (s *Store) AppendRecord(record Record) bool {
 	recordBytes := recordSize(record)
 	if recordBytes > s.maxBytes {
 		s.mu.Unlock()
-		return false
+		return false, nil
 	}
+	s.nextID++
+	record.ID = s.nextID
 	for s.count > 0 && (s.count >= s.maxRecords || s.usedBytes+recordBytes > s.maxBytes) {
 		s.usedBytes -= recordSize(s.lines[s.oldest])
 		s.lines[s.oldest] = Record{}
@@ -99,18 +118,24 @@ func (s *Store) AppendRecord(record Record) bool {
 	}
 	s.usedBytes += recordBytes
 	s.mu.Unlock()
-	return true
+	return true, nil
 }
 
-// RecentRecords returns a chronological copy of the newest stored records.
+// RecentRecords returns an ingestion-ordered copy of the newest stored records.
 // A positive limit selects the newest records; zero returns all retained records.
-func (s *Store) RecentRecords(limit int) []Record {
-	return s.QueryRecords(RecordFilter{}, limit)
+func (s *Store) RecentRecords(ctx context.Context, limit int) ([]Record, error) {
+	return s.QueryRecords(ctx, RecordFilter{}, limit)
 }
 
-// QueryRecords returns matching records in chronological order. A positive
+// QueryRecords returns matching records in ingestion order. A positive
 // limit selects the newest matches; zero returns all matching retained records.
-func (s *Store) QueryRecords(filter RecordFilter, limit int) []Record {
+func (s *Store) QueryRecords(ctx context.Context, filter RecordFilter, limit int) ([]Record, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	if s.db != nil {
+		return s.querySQLite(ctx, filter, limit)
+	}
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 
@@ -133,7 +158,7 @@ func (s *Store) QueryRecords(filter RecordFilter, limit int) []Record {
 	for left, right := 0, len(records)-1; left < right; left, right = left+1, right-1 {
 		records[left], records[right] = records[right], records[left]
 	}
-	return records
+	return records, nil
 }
 
 func matches(record Record, filter RecordFilter) bool {
@@ -161,6 +186,9 @@ func matches(record Record, filter RecordFilter) bool {
 	if filter.TraceID != "" && record.TraceID != filter.TraceID {
 		return false
 	}
+	if filter.BeforeID > 0 && record.ID >= filter.BeforeID {
+		return false
+	}
 	if filter.From != nil && record.Timestamp.Before(*filter.From) {
 		return false
 	}
@@ -180,8 +208,9 @@ func recordSize(record Record) int64 {
 
 func cloneRecord(record Record) Record {
 	if record.Attributes != nil {
-		record.Attributes = make(map[string]string, len(record.Attributes))
-		for key, value := range record.Attributes {
+		attributes := record.Attributes
+		record.Attributes = make(map[string]string, len(attributes))
+		for key, value := range attributes {
 			record.Attributes[key] = value
 		}
 	}
@@ -190,18 +219,14 @@ func cloneRecord(record Record) Record {
 
 // Recent returns a copy of the stored lines. A positive limit selects the
 // newest lines; zero or a negative limit returns every line.
-func (s *Store) Recent(limit int) []string {
-	s.mu.RLock()
-	defer s.mu.RUnlock()
-
-	start := 0
-	if limit > 0 && limit < s.count {
-		start = s.count - limit
+func (s *Store) Recent(ctx context.Context, limit int) ([]string, error) {
+	records, err := s.RecentRecords(ctx, limit)
+	if err != nil {
+		return nil, err
 	}
-	lines := make([]string, s.count-start)
-	for i := range lines {
-		index := (s.oldest + start + i) % s.maxRecords
-		lines[i] = s.lines[index].Line
+	lines := make([]string, len(records))
+	for index, record := range records {
+		lines[index] = record.Line
 	}
-	return lines
+	return lines, nil
 }

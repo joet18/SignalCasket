@@ -4,6 +4,8 @@ services:
     command:
       - --file
       - /logs/application.log
+      - --db-path
+      - /data/signalcasket.db
       - --http-addr
       - :8080
       - --grpc-addr
@@ -17,6 +19,7 @@ services:
       - "127.0.0.1:50051:50051"
     volumes:
       - ./logs:/logs:ro
+      - signalcasket-data:/data
     init: true
     restart: unless-stopped
     healthcheck:
@@ -24,3 +27,6 @@ services:
       interval: 30s
       timeout: 3s
       retries: 3
+
+volumes:
+  signalcasket-data:

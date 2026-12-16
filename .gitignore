@@ -34,3 +34,6 @@ go.work.sum
 /tailer
 /signalcasket
 *.exe
+*.db
+*.db-shm
+*.db-wal

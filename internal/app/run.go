@@ -21,6 +21,7 @@ import (
 // Config contains the runtime settings for SignalCasket.
 type Config struct {
 	FilePath      string
+	DatabasePath  string
 	HTTPAddress   string
 	GRPCAddress   string
 	PollInterval  time.Duration
@@ -33,6 +34,9 @@ type Config struct {
 func Run(ctx context.Context, config Config) error {
 	if config.FilePath == "" {
 		return errors.New("a log file path is required")
+	}
+	if config.DatabasePath == "" {
+		return errors.New("a database path is required")
 	}
 	if config.HTTPAddress == "" {
 		return errors.New("an HTTP listen address is required")
@@ -50,7 +54,15 @@ func Run(ctx context.Context, config Config) error {
 		return errors.New("maximum retained store bytes must be positive")
 	}
 
-	logs := store.New(config.MaxRecords, config.MaxStoreBytes)
+	logs, err := store.OpenSQLite(ctx, config.DatabasePath, config.MaxRecords, config.MaxStoreBytes)
+	if err != nil {
+		return fmt.Errorf("open event store: %w", err)
+	}
+	defer func() {
+		if err := logs.Close(); err != nil {
+			slog.Error("close event store", "error", err)
+		}
+	}()
 	httpServer := &http.Server{
 		Addr:              config.HTTPAddress,
 		Handler:           httpapi.NewHandler(logs),
@@ -112,12 +124,20 @@ func Run(ctx context.Context, config Config) error {
 			}
 			goto shutdown
 		case line := <-lines:
-			if !logs.AppendRecord(store.Record{
+			if ctx.Err() != nil {
+				goto shutdown
+			}
+			accepted, err := logs.AppendRecord(ctx, store.Record{
 				Line:      line,
 				Timestamp: time.Now().UTC(),
 				SourceID:  "file",
 				Origin:    "file",
-			}) {
+			})
+			if err != nil {
+				runErr = fmt.Errorf("persist tailed log line: %w", err)
+				goto shutdown
+			}
+			if !accepted {
 				slog.Warn("tailed log line exceeds the store byte limit", "bytes", len(line), "max_bytes", config.MaxStoreBytes)
 			} else {
 				slog.Debug("tailed log line", "bytes", len(line))

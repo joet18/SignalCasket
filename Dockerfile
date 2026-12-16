@@ -8,10 +8,11 @@ RUN CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /out/signalcasket ./cmd
 
 FROM alpine:3.24.4
 
+WORKDIR /data
 RUN apk add --no-cache ca-certificates \
     && addgroup -S -g 10001 signalcasket \
-    && adduser -S -u 10001 -G signalcasket signalcasket
-WORKDIR /data
+    && adduser -S -u 10001 -G signalcasket signalcasket \
+    && chown signalcasket:signalcasket /data
 COPY --from=build /out/signalcasket /usr/local/bin/signalcasket
 USER 10001:10001
 

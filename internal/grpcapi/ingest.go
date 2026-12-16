@@ -4,6 +4,7 @@ package grpcapi
 import (
 	"errors"
 	"io"
+	"log/slog"
 	"sync/atomic"
 
 	signalcasketv1 "github.com/joet18/signalcasket/gen/go/signalcasket/v1"
@@ -118,7 +119,7 @@ func (s *IngestServer) IngestLogs(stream grpc.ClientStreamingServer[signalcasket
 			return status.Errorf(codes.ResourceExhausted, "stream exceeds %d bytes", maxBytesPerStream)
 		}
 
-		if !s.logs.AppendRecord(store.Record{
+		accepted, err := s.logs.AppendRecord(stream.Context(), store.Record{
 			Line:         entry.GetLine(),
 			Timestamp:    entry.GetTimestamp().AsTime(),
 			SourceID:     entry.GetSourceId(),
@@ -130,8 +131,13 @@ func (s *IngestServer) IngestLogs(stream grpc.ClientStreamingServer[signalcasket
 			DeploymentID: entry.GetDeploymentId(),
 			TraceID:      entry.GetTraceId(),
 			Attributes:   entry.GetAttributes(),
-		}) {
-			return status.Error(codes.ResourceExhausted, "record exceeds the in-memory store byte limit")
+		})
+		if err != nil {
+			slog.Error("cannot persist ingested log record", "source_id", entry.GetSourceId(), "error", err)
+			return status.Error(codes.Unavailable, "event storage is temporarily unavailable")
+		}
+		if !accepted {
+			return status.Error(codes.ResourceExhausted, "record exceeds the configured store byte limit")
 		}
 		count++
 	}

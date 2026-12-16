@@ -9,11 +9,10 @@ score is a triage aid, not a claim that a specific change contains a bug.
 
 ## Current foundation
 
-SignalCasket can follow one file, accept streamed records over gRPC, retain a
-bounded in-memory window, and expose HTTP queries. The first orchestrator
-increment adds a versioned structured-event query while preserving `/logs`.
-File and gRPC events now expose timestamp, source ID, and origin through
-`GET /api/v1/events`.
+SignalCasket follows one file, accepts streamed structured records over gRPC,
+persists a bounded event history in SQLite, and exposes legacy and structured
+HTTP queries. The versioned event API preserves source context and filters by
+metadata and time while `/logs` keeps its original string-array response.
 
 ## Build sequence
 
@@ -25,17 +24,28 @@ File and gRPC events now expose timestamp, source ID, and origin through
   optional bounded string attributes to the protobuf contract and event model.
 - Add exact-match metadata filters and inclusive RFC3339 time filters to the
   event query API. Preserve source-only `/logs` output for compatibility.
-- Validate producer metadata and count it toward the in-memory content budget.
+- Validate producer metadata and count it toward the bounded event content budget.
 - Completion: clients can submit and query the event context consistently;
   the legacy endpoint remains unchanged and the application builds cleanly.
 
-### 2. Make the event pipeline durable and queryable
+### 2. Make the event pipeline durable and queryable — complete
 
-- Add SQLite-backed storage with migrations, bounded retention, and restart
-  recovery; keep the in-memory implementation as a testable interface or cache.
-- Add time-range, source, severity, service, and trace filters with pagination.
-- Define ingestion idempotency and behavior during storage backpressure.
-- Completion: a restart preserves configured history and queries stay bounded.
+- Add a pure-Go SQLite driver, versioned schema migration, WAL mode, and
+  bounded connection management to preserve static container builds.
+- Persist the canonical event fields and index time, source, origin, severity,
+  service, environment, revision, deployment, and trace lookups.
+- Enforce record-count and content-byte retention atomically on ingestion and
+  on startup when configured limits are lowered.
+- Add a stable database event ID and `before_id` cursor for bounded event pages.
+- Propagate storage failures: gRPC returns `Unavailable`, HTTP queries return
+  `500`, and a file-tail persistence failure stops the service visibly.
+- Define delivery as at-least-once; retries can duplicate records because the
+  current producer contract has no event idempotency key.
+- Persist Compose data in a named volume. Support one SignalCasket writer per
+  database file; concurrent writers from multiple processes are unsupported.
+- Completion: verified database reopen preserves events, filters/pagination
+  work, retention remains within configured content/count budgets, and tests
+  plus normal and CGO-free builds pass.
 
 ### 3. Orchestrate debugging context
 
@@ -95,5 +105,15 @@ File and gRPC events now expose timestamp, source ID, and origin through
 - Event filters support those metadata fields and inclusive RFC3339 time bounds;
   invalid filters and `limit` values return a client error.
 - Record metadata and attributes count toward the bounded store content budget.
-- `go build ./...` succeeds; focused API/store tests should be added as the
-  implementation stabilizes.
+- `go build ./...` and focused API/store tests pass.
+
+## Stage 2 validation target
+
+- SQLite migration initializes a new database and safely reopens an existing
+  database.
+- Event metadata and timestamps survive a process/store close and reopen.
+- Count and content-byte retention evict oldest events during writes and when
+  startup limits are lowered.
+- Metadata, time, and `before_id` filters return bounded pages; `/logs` still
+  returns only strings.
+- `go test ./...`, `go build ./...`, and the Dockerfile's CGO-free Go build pass.

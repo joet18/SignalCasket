@@ -1,4 +1,4 @@
-// Package httpapi exposes the in-memory log store over HTTP.
+// Package httpapi exposes the event store over HTTP.
 package httpapi
 
 import (
@@ -20,8 +20,13 @@ func NewHandler(logs *store.Store) http.Handler {
 		if !ok {
 			return
 		}
+		records, err := logs.QueryRecords(r.Context(), filter, limit)
+		if err != nil {
+			http.Error(w, "event query failed", http.StatusInternalServerError)
+			return
+		}
 		w.Header().Set("Content-Type", "application/json")
-		_ = json.NewEncoder(w).Encode(logs.QueryRecords(filter, limit))
+		_ = json.NewEncoder(w).Encode(records)
 	})
 	mux.HandleFunc("GET /logs", func(w http.ResponseWriter, r *http.Request) {
 		limit, ok := parseLimit(w, r)
@@ -29,8 +34,13 @@ func NewHandler(logs *store.Store) http.Handler {
 			return
 		}
 
+		lines, err := logs.Recent(r.Context(), limit)
+		if err != nil {
+			http.Error(w, "log query failed", http.StatusInternalServerError)
+			return
+		}
 		w.Header().Set("Content-Type", "application/json")
-		_ = json.NewEncoder(w).Encode(logs.Recent(limit))
+		_ = json.NewEncoder(w).Encode(lines)
 	})
 	mux.HandleFunc("GET /status", func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusOK)
@@ -54,6 +64,14 @@ func parseEventQuery(w http.ResponseWriter, r *http.Request) (store.RecordFilter
 		Revision:     query.Get("revision"),
 		DeploymentID: query.Get("deployment_id"),
 		TraceID:      query.Get("trace_id"),
+	}
+	if rawID := query.Get("before_id"); rawID != "" {
+		beforeID, err := strconv.ParseInt(rawID, 10, 64)
+		if err != nil || beforeID < 1 {
+			http.Error(w, "before_id must be a positive integer", http.StatusBadRequest)
+			return store.RecordFilter{}, 0, false
+		}
+		filter.BeforeID = beforeID
 	}
 	for name, value := range map[string]string{
 		"source_id": filter.SourceID, "origin": filter.Origin, "severity": filter.Severity,
