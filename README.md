@@ -30,6 +30,20 @@ Use `--help` to list the available options. The tailer reads existing complete l
 
 ## HTTP API
 
+### `GET /api/v1/events`
+
+Returns recent structured events as JSON records, including the original line,
+event timestamp, source identifier, and ingestion origin (`file` or `grpc`).
+The optional `limit` parameter follows the same validation and newest-first
+selection rules as `/logs`:
+
+```sh
+curl 'http://localhost:8080/api/v1/events?limit=20'
+```
+
+This endpoint preserves source context for debugging integrations while the
+existing `/logs` response remains a JSON array of strings for compatibility.
+
 ### `GET /logs`
 
 Returns the stored lines as a JSON array. An optional non-negative `limit` returns only the newest lines:

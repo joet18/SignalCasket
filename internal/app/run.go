@@ -112,7 +112,12 @@ func Run(ctx context.Context, config Config) error {
 			}
 			goto shutdown
 		case line := <-lines:
-			if !logs.Append(line) {
+			if !logs.AppendRecord(store.Record{
+				Line:      line,
+				Timestamp: time.Now().UTC(),
+				SourceID:  "file",
+				Origin:    "file",
+			}) {
 				slog.Warn("tailed log line exceeds the store byte limit", "bytes", len(line), "max_bytes", config.MaxStoreBytes)
 			} else {
 				slog.Debug("tailed log line", "bytes", len(line))

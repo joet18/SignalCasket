@@ -13,9 +13,10 @@ const (
 
 // Record is a log line and the metadata supplied with it, when available.
 type Record struct {
-	Line      string
-	Timestamp time.Time
-	SourceID  string
+	Line      string    `json:"line"`
+	Timestamp time.Time `json:"timestamp"`
+	SourceID  string    `json:"source_id"`
+	Origin    string    `json:"origin"`
 }
 
 // Store keeps log records in append order.
@@ -43,7 +44,12 @@ func New(maxRecords int, maxBytes int64) *Store {
 
 // Append adds a line to the store.
 func (s *Store) Append(line string) bool {
-	return s.AppendRecord(Record{Line: line})
+	return s.AppendRecord(Record{
+		Line:      line,
+		Timestamp: time.Now().UTC(),
+		SourceID:  "file",
+		Origin:    "file",
+	})
 }
 
 // AppendRecord adds a log record to the store.
@@ -54,13 +60,13 @@ func (s *Store) AppendRecord(record Record) bool {
 		s.maxBytes = DefaultMaxBytes
 		s.lines = make([]Record, s.maxRecords)
 	}
-	recordBytes := int64(len(record.Line) + len(record.SourceID))
+	recordBytes := int64(len(record.Line) + len(record.SourceID) + len(record.Origin))
 	if recordBytes > s.maxBytes {
 		s.mu.Unlock()
 		return false
 	}
 	for s.count > 0 && (s.count >= s.maxRecords || s.usedBytes+recordBytes > s.maxBytes) {
-		s.usedBytes -= int64(len(s.lines[s.oldest].Line) + len(s.lines[s.oldest].SourceID))
+		s.usedBytes -= int64(len(s.lines[s.oldest].Line) + len(s.lines[s.oldest].SourceID) + len(s.lines[s.oldest].Origin))
 		s.lines[s.oldest] = Record{}
 		s.oldest = (s.oldest + 1) % s.maxRecords
 		s.count--
@@ -73,6 +79,24 @@ func (s *Store) AppendRecord(record Record) bool {
 	s.usedBytes += recordBytes
 	s.mu.Unlock()
 	return true
+}
+
+// RecentRecords returns a chronological copy of the newest stored records.
+// A positive limit selects the newest records; zero returns all retained records.
+func (s *Store) RecentRecords(limit int) []Record {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+
+	start := 0
+	if limit > 0 && limit < s.count {
+		start = s.count - limit
+	}
+	records := make([]Record, s.count-start)
+	for i := range records {
+		index := (s.oldest + start + i) % s.maxRecords
+		records[i] = s.lines[index]
+	}
+	return records
 }
 
 // Recent returns a copy of the stored lines. A positive limit selects the

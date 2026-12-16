@@ -14,15 +14,18 @@ const maxQueryLimit = 10_000
 // NewHandler builds the HTTP routes for querying logs and checking status.
 func NewHandler(logs *store.Store) http.Handler {
 	mux := http.NewServeMux()
+	mux.HandleFunc("GET /api/v1/events", func(w http.ResponseWriter, r *http.Request) {
+		limit, ok := parseLimit(w, r)
+		if !ok {
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(logs.RecentRecords(limit))
+	})
 	mux.HandleFunc("GET /logs", func(w http.ResponseWriter, r *http.Request) {
-		limit := 0
-		if rawLimit := r.URL.Query().Get("limit"); rawLimit != "" {
-			parsed, err := strconv.Atoi(rawLimit)
-			if err != nil || parsed < 0 || parsed > maxQueryLimit {
-				http.Error(w, "limit must be an integer from 0 to 10000", http.StatusBadRequest)
-				return
-			}
-			limit = parsed
+		limit, ok := parseLimit(w, r)
+		if !ok {
+			return
 		}
 
 		w.Header().Set("Content-Type", "application/json")
@@ -33,4 +36,16 @@ func NewHandler(logs *store.Store) http.Handler {
 		_, _ = w.Write([]byte("Signalcasket is running"))
 	})
 	return mux
+}
+
+func parseLimit(w http.ResponseWriter, r *http.Request) (int, bool) {
+	if rawLimit := r.URL.Query().Get("limit"); rawLimit != "" {
+		limit, err := strconv.Atoi(rawLimit)
+		if err != nil || limit < 0 || limit > maxQueryLimit {
+			http.Error(w, "limit must be an integer from 0 to 10000", http.StatusBadRequest)
+			return 0, false
+		}
+		return limit, true
+	}
+	return 0, true
 }
