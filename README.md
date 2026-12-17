@@ -167,3 +167,45 @@ make generate-proto
 The target pins `protoc-gen-go` 1.36.11 and `protoc-gen-go-grpc` 1.6.2, generates into the module-aware `gen/go/signalcasket/v1` package, and keeps its local tool binaries under the ignored `.tools/` directory.
 
 The SQLite store is bounded by record and content-byte limits; oldest entries are deleted at capacity. The current ingestion contract is at-least-once: retrying a record may create a duplicate because the protobuf contract has no producer event ID or deduplication key. File lines larger than 1 MiB are skipped and logged. File replacement and truncation are handled; multi-file tailing remains future work. See [ORCHESTRATOR_PLAN.md](ORCHESTRATOR_PLAN.md) for the orchestrator delivery plan.
+
+## Local repository evidence
+
+`cmd/evidence` exports Git commit dates, parent revisions, changed-file line
+counts, optional `go test -json` summaries for multiple historical runs, and
+per-file follow-up labels. It reads only the explicitly named local repository
+and does not copy source file
+contents or contact an issue tracker. The output contains repository-relative
+paths and should be stored locally:
+
+```sh
+go test -json ./... > /tmp/signalcasket-go-test.jsonl
+cat > /tmp/test-manifest.jsonl <<'EOF'
+{"revision":"FULL_COMMIT_HASH","command":"go test -json ./...","started_at":"2026-12-17T10:00:00Z","finished_at":"2026-12-17T10:01:00Z","artifact":"/tmp/signalcasket-go-test.jsonl"}
+EOF
+go run ./cmd/evidence \
+  --repo /absolute/path/to/SignalCasket \
+  --ref HEAD \
+  --test-manifest /tmp/test-manifest.jsonl \
+  --output ./local-evidence.json
+```
+
+Each test-manifest JSONL record names one artifact, tested revision, command,
+and RFC3339 start/finish times. Relative artifact paths resolve beside the
+manifest. Additional records import more runs.
+
+The `--bug-fixes` option accepts JSON Lines with an explicit commit, issue
+reference, confirmer, and confirmation method (`issue_linked`, `manual_review`,
+or `regression_test`):
+
+```json
+{"revision":"FULL_FIX_COMMIT_HASH","issue_ref":"https://example.invalid/issues/42","confirmed_by":"reviewer","confirmation_method":"manual_review"}
+```
+
+A changed-file sample is positive when a later confirmed fix touches that same
+path within the default 90-day horizon. Samples without a matching link remain
+`unknown` unless `--coverage-complete-through` declares that bug-fix link
+coverage is complete beyond their full horizon; only then may they be labeled
+negative. Commit messages alone never create labels. The dataset records source
+revisions, issue references, artifact SHA-256, test command/times, and label
+provenance. It reports `insufficient_data` until Stage 5 defines evaluation
+thresholds and enough labeled revisions exist.

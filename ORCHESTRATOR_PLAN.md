@@ -65,14 +65,22 @@ metadata and time while `/logs` keeps its original string-array response.
 
 ### 4. Build a labeled code-risk dataset
 
-- Ingest repository commits, changed-file statistics, test results, and known
-  bug-fix links from Git history or an explicitly configured issue source.
+- Use `cmd/evidence` with an explicit local repository path to collect commit
+  ancestry, dates, and changed-file line counts without reading source bodies.
+- Import multiple `go test -json` summaries through a manifest, each with its
+  revision, exact command, run times, and raw-artifact SHA-256.
+- Accept only explicit bug-fix links with an issue reference, confirmer, and
+  recorded confirmation method. Commit-message keywords do not create labels.
 - Define a prediction target before training, such as whether a changed file is
-  linked to a confirmed bug fix within a documented time window.
-- Keep repository identity, revisions, and labels traceable so data leakage
-  and duplicate observations can be detected.
-- Completion: training data has documented provenance, label quality, and
-  enough time-ordered examples for a valid holdout evaluation.
+  linked to a confirmed bug fix touching the same path within a 90-day
+  follow-up window. Unobserved follow-up stays `unknown`; negative labels
+  require an explicit complete-coverage-through date.
+- Export a versioned local JSON dataset with source revisions, label provenance,
+  and readiness counts; keep repository identity stable within the local path.
+- Completion still requires real confirmed issue links, complete follow-up
+  coverage for negative labels, and enough time-ordered labeled revisions for
+  a valid holdout evaluation. The importer reports `insufficient_data` until
+  Stage 5 defines the evaluation thresholds.
 
 ### 5. Add an explainable statistical risk model
 
@@ -136,3 +144,17 @@ metadata and time while `/logs` keeps its original string-array response.
 - Stable detail URLs resolve while their evidence remains within retention;
   event samples are capped and truncation is explicit.
 - `go test ./...` and normal plus CGO-free builds pass.
+
+## Stage 4 validation target
+
+- The importer reads commit ancestry and per-file statistics from an explicit
+  local Git path, omitting source file contents and commit messages.
+- Test summaries preserve the tested revision, run command/timestamps, package
+  outcomes, failed test names, and SHA-256 of the original `go test -json` file.
+- A positive label links a changed file to a later explicitly confirmed fix
+  within the selected follow-up horizon; unknown labels stay unknown unless a
+  complete coverage date supports a negative label.
+- Invalid revisions, unconfirmed labels, missing test provenance, malformed
+  test JSON, and invalid horizons are rejected. The emitted dataset makes its
+  evidence origin and training-readiness limitation explicit.
+- `go test ./...`, `go build ./...`, and the CGO-free production build pass.
