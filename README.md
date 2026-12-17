@@ -168,6 +168,33 @@ The target pins `protoc-gen-go` 1.36.11 and `protoc-gen-go-grpc` 1.6.2, generate
 
 The SQLite store is bounded by record and content-byte limits; oldest entries are deleted at capacity. The current ingestion contract is at-least-once: retrying a record may create a duplicate because the protobuf contract has no producer event ID or deduplication key. File lines larger than 1 MiB are skipped and logged. File replacement and truncation are handled; multi-file tailing remains future work. See [ORCHESTRATOR_PLAN.md](ORCHESTRATOR_PLAN.md) for the orchestrator delivery plan.
 
+## Local risk-model evaluation
+
+After creating an evidence dataset, run the local evaluator:
+
+```sh
+go run ./cmd/riskmodel --dataset ./local-evidence.json --output ./risk-evaluation.json
+```
+
+The first baseline uses regularized logistic regression with current change
+size, prior 90-day file churn, prior 365-day confirmed fixes, and prior
+90-day failed tests for the same path. It excludes test results at or after
+the change timestamp. Revisions are split in time into training, calibration,
+and holdout periods; revisions with equal timestamps stay together. The report
+includes precision, recall, Brier score, calibration bins, a historical-rate
+baseline, coefficients, support counts, and feature contributions. Candidate
+scores are emitted only when the logistic model beats the historical-rate
+baseline on holdout Brier score.
+
+Training requires at least 60 labeled file samples, 12 positive and 12 negative
+labels, and 20 distinct labeled revisions. The time split must also contain
+both classes in the training and holdout periods and enough examples to fit the
+calibrator. Otherwise the report says `insufficient_data` and includes no risk
+scores. If the model does not beat the baseline, it reports
+`not_better_than_baseline` and suppresses candidate scores. Service error
+changes are not a feature yet because the evidence dataset does not link
+runtime incidents to source files.
+
 ## Local repository evidence
 
 `cmd/evidence` exports Git commit dates, parent revisions, changed-file line

@@ -84,14 +84,28 @@ metadata and time while `/logs` keeps its original string-array response.
 
 ### 5. Add an explainable statistical risk model
 
-- Start with a calibrated, regularized baseline using observable features such
-  as change size, recent churn, prior bug-fix frequency, test failures, and
-  service error-rate changes. Compare it with a simple historical-rate baseline.
-- Split evaluation by time/revision, report precision/recall and calibration,
-  and show confidence/sample support and top contributing features.
-- Suppress or mark scores as insufficient-data when labels or history are thin.
-- Completion: scores are reproducible, evaluated on held-out history, and
-  clearly presented as prioritization signals rather than diagnoses.
+- `cmd/riskmodel` consumes the local Stage 4 evidence dataset and emits a
+  versioned evaluation report. The first regularized logistic baseline uses
+  current file change size, prior 90-day path churn, prior 365-day confirmed
+  fixes, and prior 90-day failed tests. Features are bounded to evidence before
+  the change timestamp; runtime incident signals remain unavailable until
+  incidents can be linked to source files.
+- Split complete revisions chronologically into training, calibration, and
+  holdout periods. Fit Platt calibration on the middle period, then compare
+  holdout precision/recall, Brier score, and calibration bins against a
+  historical-rate baseline. Report sample support, coefficients, and each
+  holdout prediction's feature contributions.
+- Require at least 60 labeled file samples, 12 samples of each class, 20
+  labeled revisions, at least 20 training samples, 10 calibration samples, 10
+  holdout samples, and both classes in every required split. Keep equal-time
+  revision groups together.
+- Emit candidate risk scores only if logistic holdout Brier score beats the
+  historical-rate baseline. Otherwise return `not_better_than_baseline` and
+  suppress candidate scores. Thin data returns `insufficient_data` with no
+  predictions.
+- Completion: enough real confirmed labels pass the stated thresholds, the
+  time-ordered evaluation report is reproducible, and any emitted scores are
+  explained prioritization signals rather than diagnoses.
 
 ### 6. Package and operate the orchestrator
 
@@ -157,4 +171,18 @@ metadata and time while `/logs` keeps its original string-array response.
 - Invalid revisions, unconfirmed labels, missing test provenance, malformed
   test JSON, and invalid horizons are rejected. The emitted dataset makes its
   evidence origin and training-readiness limitation explicit.
+- `go test ./...`, `go build ./...`, and the CGO-free production build pass.
+
+## Stage 5 validation target
+
+- Unlabeled and below-threshold datasets return `insufficient_data`, with no
+  metrics that imply a trained model and no candidate scores.
+- Training, calibration, and holdout revisions are chronological, and equal
+  timestamp groups do not cross split boundaries.
+- Feature tests show that future fix/test evidence and tests from the same
+  change do not enter pre-change features.
+- A calibrated regularized logistic baseline reports support, precision,
+  recall, Brier score, calibration bins, and comparison to historical rate.
+- Holdout explanations identify source revision/path and feature contributions;
+  candidate scores are suppressed if holdout Brier does not beat the baseline.
 - `go test ./...`, `go build ./...`, and the CGO-free production build pass.
