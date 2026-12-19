@@ -57,14 +57,15 @@ type ChangedFile struct {
 }
 
 type TestRun struct {
-	Revision       string          `json:"revision"`
-	Command        string          `json:"command"`
-	StartedAt      time.Time       `json:"started_at"`
-	FinishedAt     time.Time       `json:"finished_at"`
-	ArtifactSHA256 string          `json:"artifact_sha256"`
-	Passed         bool            `json:"passed"`
-	Packages       []PackageResult `json:"packages"`
-	FailedTests    []string        `json:"failed_tests,omitempty"`
+	Revision             string          `json:"revision"`
+	Command              string          `json:"command"`
+	StartedAt            time.Time       `json:"started_at"`
+	FinishedAt           time.Time       `json:"finished_at"`
+	ArtifactSHA256       string          `json:"artifact_sha256"`
+	StderrArtifactSHA256 string          `json:"stderr_artifact_sha256,omitempty"`
+	Passed               bool            `json:"passed"`
+	Packages             []PackageResult `json:"packages"`
+	FailedTests          []string        `json:"failed_tests,omitempty"`
 }
 
 type PackageResult struct {
@@ -94,12 +95,13 @@ type Sample struct {
 }
 
 type TestReference struct {
-	ArtifactSHA256  string    `json:"artifact_sha256"`
-	Command         string    `json:"command"`
-	StartedAt       time.Time `json:"started_at"`
-	FinishedAt      time.Time `json:"finished_at"`
-	Passed          bool      `json:"passed"`
-	FailedTestCount int       `json:"failed_test_count"`
+	ArtifactSHA256       string    `json:"artifact_sha256"`
+	StderrArtifactSHA256 string    `json:"stderr_artifact_sha256,omitempty"`
+	Command              string    `json:"command"`
+	StartedAt            time.Time `json:"started_at"`
+	FinishedAt           time.Time `json:"finished_at"`
+	Passed               bool      `json:"passed"`
+	FailedTestCount      int       `json:"failed_test_count"`
 }
 
 type Readiness struct {
@@ -313,11 +315,12 @@ func readBugFixLinks(path string, commits map[string]Commit) ([]BugFixLink, erro
 }
 
 type testManifestEntry struct {
-	Revision   string    `json:"revision"`
-	Command    string    `json:"command"`
-	StartedAt  time.Time `json:"started_at"`
-	FinishedAt time.Time `json:"finished_at"`
-	Artifact   string    `json:"artifact"`
+	Revision       string    `json:"revision"`
+	Command        string    `json:"command"`
+	StartedAt      time.Time `json:"started_at"`
+	FinishedAt     time.Time `json:"finished_at"`
+	Artifact       string    `json:"artifact"`
+	StderrArtifact string    `json:"stderr_artifact,omitempty"`
 }
 
 func readTestManifest(path string, commits map[string]Commit) ([]TestRun, error) {
@@ -353,6 +356,16 @@ func readTestManifest(path string, commits map[string]Commit) ([]TestRun, error)
 		run, err := readGoTestRun(artifactPath, entry.Revision, entry.Command, entry.StartedAt, entry.FinishedAt)
 		if err != nil {
 			return nil, fmt.Errorf("test manifest line %d: %w", lineNumber, err)
+		}
+		if entry.StderrArtifact != "" {
+			stderrPath := entry.StderrArtifact
+			if !filepath.IsAbs(stderrPath) {
+				stderrPath = filepath.Join(manifestDir, stderrPath)
+			}
+			run.StderrArtifactSHA256, err = fileSHA256(stderrPath)
+			if err != nil {
+				return nil, fmt.Errorf("hash stderr artifact on manifest line %d: %w", lineNumber, err)
+			}
 		}
 		runs = append(runs, run)
 	}
@@ -439,7 +452,7 @@ func buildSamples(commits []Commit, fixes []BugFixLink, runs []TestRun, horizonD
 			}
 			for _, run := range runsForCommit {
 				sample.TestEvidence = append(sample.TestEvidence, TestReference{
-					ArtifactSHA256: run.ArtifactSHA256, Command: run.Command,
+					ArtifactSHA256: run.ArtifactSHA256, StderrArtifactSHA256: run.StderrArtifactSHA256, Command: run.Command,
 					StartedAt: run.StartedAt, FinishedAt: run.FinishedAt,
 					Passed: run.Passed, FailedTestCount: len(run.FailedTests),
 				})
@@ -463,6 +476,19 @@ func buildSamples(commits []Commit, fixes []BugFixLink, runs []TestRun, horizonD
 		}
 	}
 	return samples
+}
+
+func fileSHA256(path string) (string, error) {
+	file, err := os.Open(path)
+	if err != nil {
+		return "", fmt.Errorf("open %q: %w", path, err)
+	}
+	defer file.Close()
+	hash := sha256.New()
+	if _, err := io.Copy(hash, file); err != nil {
+		return "", fmt.Errorf("read %q: %w", path, err)
+	}
+	return hex.EncodeToString(hash.Sum(nil)), nil
 }
 
 func assess(samples []Sample) Readiness {

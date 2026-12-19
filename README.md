@@ -204,15 +204,37 @@ and does not copy source file
 contents or contact an issue tracker. The output contains repository-relative
 paths and should be stored locally:
 
+Two native Go helpers prepare the inputs without inventing labels. The review
+template lists commits and changed paths for human inspection; its blank,
+`unreviewed` rows are not valid bug-fix evidence. `capture-tests` checks out the
+exact revision in a disposable worktree, runs its tests, and records protected
+JSON artifacts plus a manifest entry:
+
 ```sh
-go test -json ./... > /tmp/signalcasket-go-test.jsonl
-cat > /tmp/test-manifest.jsonl <<'EOF'
-{"revision":"FULL_COMMIT_HASH","command":"go test -json ./...","started_at":"2026-12-17T10:00:00Z","finished_at":"2026-12-17T10:01:00Z","artifact":"/tmp/signalcasket-go-test.jsonl"}
-EOF
+go run ./cmd/evidence review-template \
+  --repo /absolute/path/to/SignalCasket \
+  --ref feature/log-orchestrator \
+  --output ./bug-fix-review-template.jsonl
+
+go run ./cmd/evidence capture-tests \
+  --repo /absolute/path/to/SignalCasket \
+  --revision FULL_COMMIT_HASH \
+  --output-dir ./evidence-inputs
+```
+
+Inspect the review template against linked bug reports and fixing commits.
+Copy only confirmed fixes into a separate `bug-fixes.jsonl`; do not pass the
+unreviewed template as labels. The test capture command records failed runs as
+evidence too. It executes the repository's Go tests at the selected commit.
+
+Import the prepared test manifest and manually reviewed links:
+
+```sh
 go run ./cmd/evidence \
   --repo /absolute/path/to/SignalCasket \
   --ref HEAD \
-  --test-manifest /tmp/test-manifest.jsonl \
+  --test-manifest ./evidence-inputs/test-manifest.jsonl \
+  --bug-fixes ./bug-fixes.jsonl \
   --output ./local-evidence.json
 ```
 

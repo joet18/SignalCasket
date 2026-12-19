@@ -20,8 +20,21 @@ func main() {
 }
 
 func run(args []string) error {
+	if len(args) > 0 {
+		switch args[0] {
+		case "capture-tests":
+			return captureTests(args[1:])
+		case "review-template":
+			return writeReviewTemplate(args[1:])
+		}
+	}
 	flags := flag.NewFlagSet("evidence", flag.ContinueOnError)
 	flags.SetOutput(os.Stderr)
+	flags.Usage = func() {
+		fmt.Fprintln(os.Stderr, "Usage: evidence [import flags] | evidence capture-tests [flags] | evidence review-template [flags]")
+		fmt.Fprintln(os.Stderr, "Commands: capture-tests runs Go tests at a detached commit; review-template creates an unreviewed bug-fix review queue.")
+		flags.PrintDefaults()
+	}
 	repository := flags.String("repo", "", "explicit local Git repository path (required)")
 	ref := flags.String("ref", "HEAD", "commit or ref whose reachable history to collect")
 	output := flags.String("output", "-", "dataset output path, or - for stdout")

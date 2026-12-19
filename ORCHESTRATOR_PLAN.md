@@ -71,6 +71,9 @@ metadata and time while `/logs` keeps its original string-array response.
   revision, exact command, run times, and raw-artifact SHA-256.
 - Accept only explicit bug-fix links with an issue reference, confirmer, and
   recorded confirmation method. Commit-message keywords do not create labels.
+- Provide native Go helpers to generate a commit-review template and capture
+  `go test -json` at an exact revision in a disposable worktree. The template
+  remains explicitly unreviewed until a person verifies issue and fix evidence.
 - Define a prediction target before training, such as whether a changed file is
   linked to a confirmed bug fix touching the same path within a 90-day
   follow-up window. Unobserved follow-up stays `unknown`; negative labels
@@ -168,6 +171,8 @@ metadata and time while `/logs` keeps its original string-array response.
 - A positive label links a changed file to a later explicitly confirmed fix
   within the selected follow-up horizon; unknown labels stay unknown unless a
   complete coverage date supports a negative label.
+- The Go capture helper binds each test artifact to a resolved commit hash and
+  records RFC3339 run bounds, stdout/stderr artifacts, and artifact hashes.
 - Invalid revisions, unconfirmed labels, missing test provenance, malformed
   test JSON, and invalid horizons are rejected. The emitted dataset makes its
   evidence origin and training-readiness limitation explicit.

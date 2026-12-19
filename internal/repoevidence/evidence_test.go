@@ -35,8 +35,12 @@ func TestCollectLabelsOnlyWithExplicitEvidenceAndCompleteCoverage(t *testing.T) 
 	if err := os.WriteFile(failingTestJSON, []byte("{\"Action\":\"fail\",\"Package\":\"example/src\",\"Test\":\"TestBroken\"}\n{\"Action\":\"fail\",\"Package\":\"example/src\"}\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
+	stderrArtifact := filepath.Join(testDir, "go-test.stderr")
+	if err := os.WriteFile(stderrArtifact, []byte("test runner diagnostic\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
 	manifest := filepath.Join(testDir, "manifest.jsonl")
-	manifestContent := `{"revision":"` + first + `","command":"go test -json ./...","started_at":"2024-01-01T01:00:00Z","finished_at":"2024-01-01T01:00:01Z","artifact":"go-test.jsonl"}` + "\n" +
+	manifestContent := `{"revision":"` + first + `","command":"go test -json ./...","started_at":"2024-01-01T01:00:00Z","finished_at":"2024-01-01T01:00:01Z","artifact":"go-test.jsonl","stderr_artifact":"go-test.stderr"}` + "\n" +
 		`{"revision":"` + first + `","command":"go test -json ./...","started_at":"2024-01-02T01:00:00Z","finished_at":"2024-01-02T01:00:01Z","artifact":"go-test-failing.jsonl"}` + "\n"
 	if err := os.WriteFile(manifest, []byte(manifestContent), 0o600); err != nil {
 		t.Fatal(err)
@@ -54,7 +58,7 @@ func TestCollectLabelsOnlyWithExplicitEvidenceAndCompleteCoverage(t *testing.T) 
 	if len(dataset.Commits) != 3 || dataset.Commits[0].Revision != first || len(dataset.Commits[0].Files) != 1 {
 		t.Fatalf("commit metadata was not imported: %#v", dataset.Commits)
 	}
-	if len(dataset.TestRuns) != 2 || !dataset.TestRuns[0].Passed || dataset.TestRuns[0].ArtifactSHA256 == "" || dataset.TestRuns[1].Passed {
+	if len(dataset.TestRuns) != 2 || !dataset.TestRuns[0].Passed || dataset.TestRuns[0].ArtifactSHA256 == "" || len(dataset.TestRuns[0].StderrArtifactSHA256) != 64 || dataset.TestRuns[1].Passed {
 		t.Fatalf("test artifact provenance missing: %#v", dataset.TestRuns)
 	}
 	var positive, negative int
