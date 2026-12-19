@@ -112,11 +112,21 @@ metadata and time while `/logs` keeps its original string-array response.
 
 ### 6. Package and operate the orchestrator
 
-- Add a local UI/CLI for event search, incident context, and risk explanations.
-- Add structured operational metrics, export/backup, configuration, and
-  authentication before supporting non-local deployments.
-- Validate Docker Compose with a working Docker engine and document resource,
-  retention, and security settings.
+- Add `cmd/signalctl` for local event searches, incident lists/details, and
+  evidence-based risk report explanations.
+- Add bounded Prometheus text metrics for process health, retained storage, and
+  HTTP request counts; configure runtime defaults through flags or environment
+  variables.
+- Add paginated JSONL event backup and a restore command that creates a new
+  SQLite database without overwriting an existing target.
+- Keep service defaults and Compose host ports on loopback. Authentication,
+  TLS, and secret redaction are required before non-local exposure.
+- Verify Go tests, normal builds, and CGO-free builds. Run `docker compose
+  config` and a live container smoke test when the Docker engine is available.
+- Completion: local operators can inspect events/incidents, interpret an
+  evaluator report, export/restore retained events, and inspect operational
+  metrics; deployment boundaries and any unverified container checks are
+  documented.
 
 ## Data and safety boundaries
 

@@ -44,6 +44,14 @@ type RecordFilter struct {
 	To           *time.Time
 }
 
+// Stats is a point-in-time view of retained records and configured limits.
+type Stats struct {
+	RetainedRecords int   `json:"retained_records"`
+	RetainedBytes   int64 `json:"retained_bytes"`
+	MaxRecords      int   `json:"max_records"`
+	MaxBytes        int64 `json:"max_bytes"`
+}
+
 // Store keeps event records in append order, using SQLite when opened with OpenSQLite.
 type Store struct {
 	mu         sync.RWMutex
@@ -125,6 +133,18 @@ func (s *Store) AppendRecord(ctx context.Context, record Record) (bool, error) {
 // A positive limit selects the newest records; zero returns all retained records.
 func (s *Store) RecentRecords(ctx context.Context, limit int) ([]Record, error) {
 	return s.QueryRecords(ctx, RecordFilter{}, limit)
+}
+
+// Stats returns retained store counters without loading event bodies.
+func (s *Store) Stats() Stats {
+	if s.db != nil {
+		s.sqlWriteMu.Lock()
+		defer s.sqlWriteMu.Unlock()
+		return Stats{RetainedRecords: s.sqlCount, RetainedBytes: s.sqlBytes, MaxRecords: s.maxRecords, MaxBytes: s.maxBytes}
+	}
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return Stats{RetainedRecords: s.count, RetainedBytes: s.usedBytes, MaxRecords: s.maxRecords, MaxBytes: s.maxBytes}
 }
 
 // QueryRecords returns matching records in ingestion order. A positive

@@ -20,7 +20,7 @@ The file may also be supplied as the first positional argument:
 go run ./cmd/signalcasket /path/to/application.log
 ```
 
-By default the HTTP API listens on `:8080`, the gRPC ingestion service listens on `:50051`, the tailer checks for new data every second, and the SQLite database is `signalcasket.db` in the current directory. The store retains at most the newest 100,000 records and 64 MiB of event content; the database survives process restarts. These settings can be changed:
+By default the HTTP API listens on `127.0.0.1:8080`, the gRPC ingestion service listens on `127.0.0.1:50051`, the tailer checks for new data every second, and the SQLite database is `signalcasket.db` in the current directory. The store retains at most the newest 100,000 records and 64 MiB of event content; the database survives process restarts. These settings can be changed with flags, or with the corresponding `SIGNALCASKET_*` environment variables (`FILE`, `DB_PATH`, `HTTP_ADDR`, `GRPC_ADDR`, `POLL_INTERVAL`, `MAX_RECORDS`, and `MAX_STORE_BYTES`). Flags override environment values. For example:
 
 ```sh
 go run ./cmd/signalcasket --file application.log --db-path ./data/signalcasket.db --http-addr 127.0.0.1:9090 --grpc-addr 127.0.0.1:50052 --poll-interval 250ms --max-records 250000 --max-store-bytes 134217728
@@ -110,6 +110,48 @@ Returns `Signalcasket is running` with HTTP 200 while the API is available:
 curl http://localhost:8080/status
 ```
 
+### `GET /metrics`
+
+Returns Prometheus text exposition with process uptime, goroutines, Go memory,
+retained event counts and bytes, configured store limits, and HTTP request
+counters by a fixed route and status-class set. Labels are bounded so request
+paths cannot create unbounded metric series:
+
+```sh
+curl http://127.0.0.1:8080/metrics
+```
+
+## Local operator CLI
+
+`cmd/signalctl` reads the local HTTP API and displays event searches, incident
+context, and risk report explanations. It refuses non-loopback API URLs. The
+default API is `http://127.0.0.1:8080`; use `--api` before the command or set
+`SIGNALCASKET_API` to select another local address:
+
+```sh
+go run ./cmd/signalctl status
+go run ./cmd/signalctl events --service checkout --severity error --limit 20
+go run ./cmd/signalctl events --trace trace-123 --json
+go run ./cmd/signalctl incidents --service checkout
+go run ./cmd/signalctl incidents inc_0123456789abcdef0123456789abcdef
+go run ./cmd/signalctl explain --report ./risk-evaluation.json
+go run ./cmd/signalctl backup --output ./signalcasket-backup.jsonl
+go run ./cmd/signalctl restore --input ./signalcasket-backup.jsonl --db-path ./restored/signalcasket.db
+```
+
+The JSONL backup contains retained events fetched through bounded cursor pages.
+Restore creates a new SQLite database, assigns new local event IDs, applies the
+requested retention limits, and refuses to replace an existing target. Keep
+backup files private because they contain the original log content and metadata.
+Backups are logical exports from the event API; they do not include repository
+evidence datasets or risk reports. Run them while ingestion is quiet to reduce
+the chance of a changing live event set during pagination.
+
+The service and CLI currently have no authentication or TLS. The server binds
+to loopback by default and the Compose host ports are loopback-only. Do not
+change either bind address to expose this service to a network until
+authentication, TLS, and secret-redaction controls are implemented.
+
 ## Local container deployment
 
 Docker Compose builds the service image, mounts a local log directory read-only, stores the database in the persistent `signalcasket-data` named volume, and binds both ports to loopback so the example is accessible only from this machine. Create the input file and start the service:
@@ -140,6 +182,7 @@ The container listens on HTTP `8080` and gRPC `50051`; it does not configure TLS
 
 ```text
 cmd/signalcasket/       Command-line entry point and signal handling
+cmd/signalctl/          Local event, incident, risk explanation, and backup CLI
 internal/app/           Runtime wiring and graceful shutdown
 internal/httpapi/       HTTP routes
 internal/store/         Bounded event store with SQLite persistence and migrations

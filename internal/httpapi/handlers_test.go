@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"path/filepath"
 	"strconv"
+	"strings"
 	"testing"
 	"time"
 
@@ -179,5 +180,41 @@ func TestIncidentEndpointRejectsUnboundedPageSize(t *testing.T) {
 	handler.ServeHTTP(response, httptest.NewRequest(http.MethodGet, "/api/v1/incidents?limit=501", nil))
 	if response.Code != http.StatusBadRequest {
 		t.Fatalf("status = %d, want %d", response.Code, http.StatusBadRequest)
+	}
+}
+
+func TestMetricsEndpointReportsRuntimeAndStoreCounters(t *testing.T) {
+	logs := store.New(10, 1024)
+	accepted, err := logs.AppendRecord(context.Background(), store.Record{
+		Line: "failed request", Timestamp: time.Date(2026, 12, 17, 10, 0, 0, 0, time.UTC),
+		SourceID: "api", Origin: "file", Severity: "error",
+	})
+	if err != nil || !accepted {
+		t.Fatalf("AppendRecord() = (%t, %v), want (true, nil)", accepted, err)
+	}
+	handler := NewHandler(logs)
+	response := httptest.NewRecorder()
+	handler.ServeHTTP(response, httptest.NewRequest(http.MethodGet, "/api/v1/events", nil))
+	if response.Code != http.StatusOK {
+		t.Fatalf("events status = %d", response.Code)
+	}
+	response = httptest.NewRecorder()
+	handler.ServeHTTP(response, httptest.NewRequest(http.MethodGet, "/metrics", nil))
+	if response.Code != http.StatusOK || !strings.Contains(response.Header().Get("Content-Type"), "text/plain") {
+		t.Fatalf("metrics status/content type = %d/%q", response.Code, response.Header().Get("Content-Type"))
+	}
+	for _, expected := range []string{
+		"signalcasket_store_retained_records 1",
+		"signalcasket_store_retained_bytes ",
+		`signalcasket_http_requests_total{route="events",status_class="2xx"} 1`,
+	} {
+		if !strings.Contains(response.Body.String(), expected) {
+			t.Errorf("metrics body is missing %q", expected)
+		}
+	}
+	response = httptest.NewRecorder()
+	handler.ServeHTTP(response, httptest.NewRequest(http.MethodGet, "/metrics", nil))
+	if !strings.Contains(response.Body.String(), `signalcasket_http_requests_total{route="metrics",status_class="2xx"} 1`) {
+		t.Fatalf("metrics request counter missing: %s", response.Body.String())
 	}
 }

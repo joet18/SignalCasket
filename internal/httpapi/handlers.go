@@ -3,8 +3,12 @@ package httpapi
 
 import (
 	"encoding/json"
+	"fmt"
 	"net/http"
+	"runtime"
 	"strconv"
+	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/joet18/signalcasket/internal/incidents"
@@ -20,6 +24,7 @@ const (
 // NewHandler builds the HTTP routes for querying logs and checking status.
 func NewHandler(logs *store.Store) http.Handler {
 	mux := http.NewServeMux()
+	requestStats := &requestMetrics{started: time.Now()}
 	mux.HandleFunc("GET /api/v1/events", func(w http.ResponseWriter, r *http.Request) {
 		filter, limit, ok := parseEventQuery(w, r)
 		if !ok {
@@ -95,7 +100,98 @@ func NewHandler(logs *store.Store) http.Handler {
 		w.WriteHeader(http.StatusOK)
 		_, _ = w.Write([]byte("Signalcasket is running"))
 	})
-	return mux
+	mux.HandleFunc("GET /metrics", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/plain; version=0.0.4; charset=utf-8")
+		writeMetrics(w, logs, requestStats)
+	})
+	return requestStats.instrument(mux)
+}
+
+type requestMetrics struct {
+	started  time.Time
+	requests [7][3]atomic.Uint64
+}
+
+var metricRouteNames = [...]string{"events", "incidents", "incident_detail", "logs", "status", "metrics", "other"}
+
+type statusRecorder struct {
+	http.ResponseWriter
+	status int
+}
+
+func (w *statusRecorder) WriteHeader(status int) {
+	if w.status != 0 {
+		return
+	}
+	w.status = status
+	w.ResponseWriter.WriteHeader(status)
+}
+
+func (w *statusRecorder) Write(data []byte) (int, error) {
+	if w.status == 0 {
+		w.WriteHeader(http.StatusOK)
+	}
+	return w.ResponseWriter.Write(data)
+}
+
+func (m *requestMetrics) instrument(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		recorder := &statusRecorder{ResponseWriter: w}
+		next.ServeHTTP(recorder, r)
+		status := recorder.status
+		if status == 0 {
+			status = http.StatusOK
+		}
+		m.requests[metricRoute(r.URL.Path)][statusClass(status)].Add(1)
+	})
+}
+
+func metricRoute(path string) int {
+	switch {
+	case path == "/api/v1/events":
+		return 0
+	case path == "/api/v1/incidents":
+		return 1
+	case strings.HasPrefix(path, "/api/v1/incidents/"):
+		return 2
+	case path == "/logs":
+		return 3
+	case path == "/status":
+		return 4
+	case path == "/metrics":
+		return 5
+	default:
+		return 6
+	}
+}
+
+func statusClass(status int) int {
+	switch {
+	case status >= 500:
+		return 2
+	case status >= 400:
+		return 1
+	default:
+		return 0
+	}
+}
+
+func writeMetrics(w http.ResponseWriter, logs *store.Store, metrics *requestMetrics) {
+	var memory runtime.MemStats
+	runtime.ReadMemStats(&memory)
+	_, _ = fmt.Fprintf(w, "# HELP signalcasket_uptime_seconds Process uptime in seconds.\n# TYPE signalcasket_uptime_seconds gauge\nsignalcasket_uptime_seconds %.3f\n", time.Since(metrics.started).Seconds())
+	_, _ = fmt.Fprintf(w, "# HELP signalcasket_process_goroutines Current Go goroutine count.\n# TYPE signalcasket_process_goroutines gauge\nsignalcasket_process_goroutines %d\n", runtime.NumGoroutine())
+	_, _ = fmt.Fprintf(w, "# HELP signalcasket_process_memory_bytes Current Go heap allocation and system memory.\n# TYPE signalcasket_process_memory_bytes gauge\nsignalcasket_process_memory_bytes{kind=\"heap_alloc\"} %d\nsignalcasket_process_memory_bytes{kind=\"system\"} %d\n", memory.HeapAlloc, memory.Sys)
+	stats := logs.Stats()
+	_, _ = fmt.Fprintf(w, "# HELP signalcasket_store_retained_records Records currently retained.\n# TYPE signalcasket_store_retained_records gauge\nsignalcasket_store_retained_records %d\n", stats.RetainedRecords)
+	_, _ = fmt.Fprintf(w, "# HELP signalcasket_store_retained_bytes Event content bytes currently retained.\n# TYPE signalcasket_store_retained_bytes gauge\nsignalcasket_store_retained_bytes %d\n", stats.RetainedBytes)
+	_, _ = fmt.Fprintf(w, "# HELP signalcasket_store_limit Configured event retention limits.\n# TYPE signalcasket_store_limit gauge\nsignalcasket_store_limit{kind=\"records\"} %d\nsignalcasket_store_limit{kind=\"content_bytes\"} %d\n", stats.MaxRecords, stats.MaxBytes)
+	_, _ = fmt.Fprintln(w, "# HELP signalcasket_http_requests_total HTTP requests by fixed route and status class.\n# TYPE signalcasket_http_requests_total counter")
+	for route, name := range metricRouteNames {
+		for class, label := range [...]string{"2xx", "4xx", "5xx"} {
+			_, _ = fmt.Fprintf(w, "signalcasket_http_requests_total{route=\"%s\",status_class=\"%s\"} %d\n", name, label, metrics.requests[route][class].Load())
+		}
+	}
 }
 
 func matchesIncident(incident incidents.Summary, filter store.RecordFilter) bool {
