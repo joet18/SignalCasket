@@ -299,5 +299,16 @@ path within the default 90-day horizon. Samples without a matching link remain
 coverage is complete beyond their full horizon; only then may they be labeled
 negative. Commit messages alone never create labels. The dataset records source
 revisions, issue references, artifact SHA-256, test command/times, and label
-provenance. It reports `insufficient_data` until Stage 5 defines evaluation
-thresholds and enough labeled revisions exist.
+provenance.
+
+For a full, non-shallow Git history, `--unchanged-path-coverage-through` can
+also establish conservative negatives. A sample is negative only if its full
+follow-up window ends by that date and no later reachable commit changes the
+exact path in the window. Merge changes are checked against the first parent.
+Any changed path without a confirmed fix remains unknown. The date must be no
+later than the latest reachable commit and the collection time. This method
+covers the selected Git history and exact paths only.
+
+The importer reports `ready_for_evaluation` when basic label counts meet the
+model minimums. The evaluator also checks chronological split support and
+baseline performance before emitting candidate scores.

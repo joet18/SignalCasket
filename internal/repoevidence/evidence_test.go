@@ -111,6 +111,43 @@ func TestBuildSamplesDoesNotInventNegativeLabelsWithoutCoverage(t *testing.T) {
 	}
 }
 
+func TestUnchangedPathCoverageIncludesMergeChanges(t *testing.T) {
+	root := t.TempDir()
+	gitTest(t, root, "init", "-q")
+	gitTest(t, root, "config", "user.name", "Evidence Test")
+	gitTest(t, root, "config", "user.email", "evidence@example.invalid")
+	writeTestFile(t, root, "merge.go", "package example\n")
+	writeTestFile(t, root, "stable.go", "package example\n")
+	first := commitAt(t, root, "2024-01-01T00:00:00Z", "initial")
+	mainBranch := gitTest(t, root, "symbolic-ref", "--short", "HEAD")
+	gitTest(t, root, "checkout", "-q", "-b", "side")
+	writeTestFile(t, root, "side.go", "package example\n")
+	commitAt(t, root, "2024-01-02T00:00:00Z", "side")
+	gitTest(t, root, "checkout", "-q", mainBranch)
+	writeTestFile(t, root, "main.go", "package example\n")
+	commitAt(t, root, "2024-01-03T00:00:00Z", "main")
+	gitTest(t, root, "merge", "--no-ff", "--no-commit", "side")
+	writeTestFile(t, root, "merge.go", "package example\n// merge-only change\n")
+	commitAt(t, root, "2024-01-10T00:00:00Z", "merge")
+	writeTestFile(t, root, "late.go", "package example\n")
+	commitAt(t, root, "2024-07-01T00:00:00Z", "late")
+	through := time.Date(2024, 3, 1, 0, 0, 0, 0, time.UTC)
+	dataset, err := Collect(context.Background(), Options{RepositoryPath: root, HorizonDays: 30,
+		UnchangedPathCoverageThrough: &through, Now: through.AddDate(0, 0, 1)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	labels := map[string]string{}
+	for _, sample := range dataset.Samples {
+		if sample.Revision == first {
+			labels[sample.File.Path] = sample.Label
+		}
+	}
+	if labels["merge.go"] != "unknown" || labels["stable.go"] != "negative" {
+		t.Fatalf("merge changes must prevent an unchanged-path label: %#v", labels)
+	}
+}
+
 func TestReadGoTestRunRecordsFailureAndStableArtifactHash(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "test.jsonl")
 	content := "{\"Action\":\"fail\",\"Package\":\"example/pkg\",\"Test\":\"TestBroken\"}\n{\"Action\":\"fail\",\"Package\":\"example/pkg\"}\n"

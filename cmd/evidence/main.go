@@ -41,6 +41,7 @@ func run(args []string) error {
 	bugFixes := flags.String("bug-fixes", "", "JSONL file containing manually confirmed bug-fix links")
 	testManifest := flags.String("test-manifest", "", "JSONL manifest for one or more go test -json artifacts")
 	coverageThrough := flags.String("coverage-complete-through", "", "RFC3339 date through which bug-fix links are known complete; permits negative labels")
+	unchangedThrough := flags.String("unchanged-path-coverage-through", "", "RFC3339 observation date for negative labels on paths with no later Git changes")
 	horizon := flags.Int("label-horizon-days", repoevidence.DefaultHorizonDays, "follow-up period used to match confirmed bug fixes")
 	if err := flags.Parse(args); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
@@ -63,10 +64,20 @@ func run(args []string) error {
 		coverageAt = coverageAt.UTC()
 		coveragePointer = &coverageAt
 	}
+	var unchangedPointer *time.Time
+	if *unchangedThrough != "" {
+		coverageAt, err := time.Parse(time.RFC3339, *unchangedThrough)
+		if err != nil {
+			return fmt.Errorf("--unchanged-path-coverage-through: %w", err)
+		}
+		coverageAt = coverageAt.UTC()
+		unchangedPointer = &coverageAt
+	}
 	dataset, err := repoevidence.Collect(context.Background(), repoevidence.Options{
 		RepositoryPath: *repository, Ref: *ref, BugFixesPath: *bugFixes,
 		TestManifestPath:        *testManifest,
 		CoverageCompleteThrough: coveragePointer, HorizonDays: *horizon,
+		UnchangedPathCoverageThrough: unchangedPointer,
 	})
 	if err != nil {
 		return err

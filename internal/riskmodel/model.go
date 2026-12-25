@@ -12,10 +12,10 @@ import (
 
 const (
 	ModelVersion              = "logistic-risk-v1"
-	MinLabeledSamples         = 60
-	MinPositiveSamples        = 12
-	MinNegativeSamples        = 12
-	MinLabeledRevisions       = 20
+	MinLabeledSamples         = repoevidence.MinLabeledSamples
+	MinPositiveSamples        = repoevidence.MinPositiveSamples
+	MinNegativeSamples        = repoevidence.MinNegativeSamples
+	MinLabeledRevisions       = repoevidence.MinLabeledRevisions
 	MinimumCalibrationLabels  = 10
 	MinimumHoldoutLabels      = 10
 	holdoutFraction           = 0.20

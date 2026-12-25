@@ -80,10 +80,13 @@ metadata and time while `/logs` keeps its original string-array response.
   require an explicit complete-coverage-through date.
 - Export a versioned local JSON dataset with source revisions, label provenance,
   and readiness counts; keep repository identity stable within the local path.
+- Optionally establish conservative negatives from a complete Git history when
+  the exact path has no later changes during the full follow-up window. Include
+  merge changes and preserve the observation date in the dataset.
 - Completion still requires real confirmed issue links, complete follow-up
   coverage for negative labels, and enough time-ordered labeled revisions for
   a valid holdout evaluation. The importer reports `insufficient_data` until
-  Stage 5 defines the evaluation thresholds.
+  the basic evaluation thresholds are met.
 
 ### 5. Add an explainable statistical risk model
 
